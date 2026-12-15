@@ -1,6 +1,7 @@
 #include <astia/api/wifi.h>
 
-#include "handshake.hpp"
+#include "connect.hpp"
+#include "daemon.hpp"
 #include "netlink.hpp"
 #include "requests.hpp"
 #include "wpa2.hpp"
@@ -69,159 +70,6 @@ namespace {
         out = static_cast<astia::u32>(value);
 
         return true;
-    }
-
-    /// Install the pairwise TK and the group key from the completed
-    /// handshake.
-    bool install_keys(wpad::netlink& link, astia::u32 index,
-                      const astia::wifi::handshake& supplicant) {
-        astia_wifi_key request{};
-
-        request.index  = index;
-        request.kind   = ASTIA_WIFI_KEY_PAIRWISE;
-        request.length = 16;
-
-        const astia::u8* tk = supplicant.ptk() + astia::wifi::tk_offset;
-
-        for (astia::usz i = 0; i < 16; ++i) {
-            request.key[i] = tk[i];
-        }
-
-        if (!link.send(ASTIA_NL_WIFI_SET_KEY, body_of(&request, sizeof request)))
-            return false;
-
-        request        = {};
-        request.index  = index;
-        request.kind   = ASTIA_WIFI_KEY_GROUP;
-        request.length = static_cast<astia::u8>(supplicant.gtk().size());
-
-        for (astia::usz i = 0; i < supplicant.gtk().size(); ++i) {
-            request.key[i] = supplicant.gtk()[i];
-        }
-
-        return link.send(ASTIA_NL_WIFI_SET_KEY, body_of(&request, sizeof request));
-    }
-
-    /// Drive the four-way handshake against the driver's AP simulation.
-    int run_handshake(wpad::netlink& link, astia::u32 index, const char* ssid,
-                      const char* passphrase) {
-        astia::u8 pmk[astia::wifi::pmk_bytes];
-
-        if (!astia::wifi::derive_pmk(
-                astia::span<const astia::u8>(
-                    reinterpret_cast<const astia::u8*>(passphrase), strlen(passphrase)),
-                astia::span<const astia::u8>(reinterpret_cast<const astia::u8*>(ssid),
-                                             strlen(ssid)),
-                pmk)) {
-            printf("wpad: pmk failed\n");
-
-            return 2;
-        }
-
-        // Events are delivered to a separate socket: the sender's socket
-        // lock is held while the driver emits, so the same socket cannot
-        // receive its own event.
-        wpad::netlink events;
-
-        if (!events.open() ||
-            !events.subscribe(astia::u32{1} << ASTIA_WIFI_EAPOL_GROUP)) {
-            printf("wpad: event socket failed\n");
-
-            return 1;
-        }
-
-        printf("wpad: event socket ready\n");
-
-        astia::wifi::handshake supplicant;
-
-        const astia::u8 sta[6]   = {0x02, 0, 0, 0, 0, 0x10};
-        const astia::u8 bssid[6] = {0x02, 0, 0, 0, 0, 0x02};
-        astia::u8       snonce[astia::wifi::snonce_bytes];
-
-        // TODO: a real random nonce once the ABI exposes entropy.
-        for (astia::usz i = 0; i < sizeof snonce; ++i) {
-            snonce[i] = static_cast<astia::u8>(i * 7 + 3);
-        }
-
-        supplicant.begin(pmk, astia::span<const astia::u8>(sta, 6),
-                         astia::span<const astia::u8>(bssid, 6), snonce);
-
-        astia_wifi_connect request{};
-
-        if (!wpad::make_connect(index, ssid, passphrase, request))
-            return 2;
-
-        if (!link.send(ASTIA_NL_WIFI_CONNECT, body_of(&request, sizeof request))) {
-            printf("wpad: connect send failed\n");
-
-            return 1;
-        }
-
-        printf("wpad: connect sent\n");
-
-        astia::u8 reply[astia::wifi::eapol_frame_max];
-
-        for (int attempts = 0; attempts < 64; ++attempts) {
-            astia::u8      buffer[1024];
-            astia_nlmsghdr header{};
-
-            if (!events.receive(buffer, sizeof buffer, header)) {
-                printf("wpad: receive failed\n");
-
-                return 1;
-            }
-
-            const astia::usz body_length = header.length - sizeof header;
-
-            printf("wpad: msg type=%x len=%u\n", static_cast<unsigned>(header.type),
-                   static_cast<unsigned>(header.length));
-
-            if (header.type == ASTIA_NLMSG_ERROR) {
-                astia_nlmsgerr error{};
-
-                if (body_length >= sizeof error)
-                    memcpy(&error, buffer + sizeof header, sizeof error);
-
-                if (error.error != 0)
-                    return 1;
-
-                continue;
-            }
-
-            if (header.type != ASTIA_NL_WIFI_EAPOL ||
-                body_length < sizeof(astia_wifi_eapol))
-                continue;
-
-            astia_wifi_eapol message{};
-
-            memcpy(&message, buffer + sizeof header, sizeof message);
-
-            const astia::usz reply_length = supplicant.receive(
-                astia::span<const astia::u8>(message.frame, message.length), reply,
-                sizeof reply);
-            if (reply_length != 0) {
-                astia_wifi_eapol out{};
-
-                out.index  = index;
-                out.length = static_cast<astia::u16>(reply_length);
-
-                memcpy(out.frame, reply, reply_length);
-
-                if (!link.send(ASTIA_NL_WIFI_EAPOL_SEND, body_of(&out, sizeof out)))
-                    return 1;
-            }
-
-            if (supplicant.step() == astia::wifi::handshake_step::complete) {
-                printf("wpad: handshake complete keys=%d\n",
-                       install_keys(link, index, supplicant) ? 1 : 0);
-
-                return 0;
-            }
-        }
-
-        printf("wpad: handshake did not complete\n");
-
-        return 1;
     }
 
     void usage() {
@@ -314,7 +162,28 @@ int main(int argc, char** argv) {
         if (!parse_index(argv[2], index))
             return 2;
 
-        return run_handshake(link, index, argv[3], argv[4]);
+        return wpad::connect_network(link, index, argv[3], argv[4]);
+    }
+
+    if (strcmp(command, "serve") == 0)
+        return wpad::serve(argc >= 3 ? argv[2] : wpad::control_path);
+
+    if (strcmp(command, "ctl") == 0 && argc >= 3) {
+        char line[256]{};
+
+        astia::usz at = 0;
+
+        for (int argument = 2; argument < argc; ++argument) {
+            if (argument != 2)
+                line[at++] = ' ';
+
+            for (const char* text = argv[argument]; *text != '\0' && at + 1 < sizeof line;
+                 ++text) {
+                line[at++] = *text;
+            }
+        }
+
+        return wpad::control(wpad::control_path, line);
     }
 
     usage();
