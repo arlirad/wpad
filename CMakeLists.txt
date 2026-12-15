@@ -16,3 +16,19 @@ target_compile_options(supplicant_unit PRIVATE -Wall -Wextra -Werror -pedantic)
 
 enable_testing()
 add_test(NAME supplicant_unit COMMAND supplicant_unit)
+
+add_library(wpad_core STATIC
+        src/netlink.cpp
+        src/requests.cpp)
+target_link_libraries(wpad_core PUBLIC supplicant)
+target_include_directories(wpad_core PUBLIC src include)
+target_compile_options(wpad_core PRIVATE -Wall -Wextra -Werror -pedantic)
+
+add_executable(wpad src/main.cpp)
+target_link_libraries(wpad PRIVATE wpad_core)
+target_compile_options(wpad PRIVATE -Wall -Wextra -Werror -pedantic)
+
+add_executable(requests_unit tests/requests_test.cpp)
+target_link_libraries(requests_unit PRIVATE wpad_core)
+target_compile_options(requests_unit PRIVATE -Wall -Wextra -Werror -pedantic)
+add_test(NAME requests_unit COMMAND requests_unit)
