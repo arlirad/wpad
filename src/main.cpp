@@ -104,6 +104,9 @@ namespace {
         if (!wpad::make_connect(index, ssid, passphrase, request))
             return 2;
 
+        if (!link.subscribe(astia::u32{1} << ASTIA_WIFI_EAPOL_GROUP))
+            return 1;
+
         if (!link.send(ASTIA_NL_WIFI_CONNECT, body_of(&request, sizeof request)))
             return 1;
 
@@ -239,6 +242,9 @@ int main(int argc, char** argv) {
 
             return 2;
         }
+
+        if (!link.subscribe(astia::u32{1} << ASTIA_WIFI_EAPOL_GROUP))
+            return 1;
 
         if (!link.send(ASTIA_NL_WIFI_CONNECT, body_of(&request, sizeof request)))
             return 1;

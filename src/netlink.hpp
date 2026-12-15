@@ -17,6 +17,9 @@ namespace wpad {
         ~netlink();
 
         bool open();
+
+        /// Bind to netlink event groups (bits in nl_groups).
+        bool subscribe(astia::u32 groups);
         bool send(astia::u16 type, astia::span<const astia::u8> body);
         bool receive(astia::u8* buffer, astia::usz capacity, astia_nlmsghdr& header);
 

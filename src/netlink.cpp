@@ -22,6 +22,19 @@ namespace wpad {
         return _fd >= 0;
     }
 
+    bool netlink::subscribe(astia::u32 groups) {
+        if (_fd < 0)
+            return false;
+
+        astia_sockaddr_nl address{};
+
+        address.nl_family = AF_NETLINK;
+        address.nl_groups = groups;
+
+        return bind(_fd, reinterpret_cast<const sockaddr*>(&address), sizeof address) ==
+               0;
+    }
+
     bool netlink::send(astia::u16 type, astia::span<const astia::u8> body) {
         if (_fd < 0 || body.size() > message_max)
             return false;
