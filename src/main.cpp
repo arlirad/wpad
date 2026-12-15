@@ -1,7 +1,9 @@
 #include <astia/api/wifi.h>
 
+#include "handshake.hpp"
 #include "netlink.hpp"
 #include "requests.hpp"
+#include "wpa2.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -69,12 +71,107 @@ namespace {
         return true;
     }
 
+    /// Drive the four-way handshake against the driver's AP simulation.
+    int run_handshake(wpad::netlink& link, astia::u32 index, const char* ssid,
+                      const char* passphrase) {
+        astia::u8 pmk[astia::wifi::pmk_bytes];
+
+        if (!astia::wifi::derive_pmk(
+                astia::span<const astia::u8>(
+                    reinterpret_cast<const astia::u8*>(passphrase),
+                    std::strlen(passphrase)),
+                astia::span<const astia::u8>(reinterpret_cast<const astia::u8*>(ssid),
+                                             std::strlen(ssid)),
+                pmk))
+            return 2;
+
+        astia::wifi::handshake supplicant;
+
+        const astia::u8 sta[6]   = {0x02, 0, 0, 0, 0, 0x10};
+        const astia::u8 bssid[6] = {0x02, 0, 0, 0, 0, 0x02};
+        astia::u8       snonce[astia::wifi::snonce_bytes];
+
+        // TODO: a real random nonce once the ABI exposes entropy.
+        for (astia::usz i = 0; i < sizeof snonce; ++i) {
+            snonce[i] = static_cast<astia::u8>(i * 7 + 3);
+        }
+
+        supplicant.begin(pmk, astia::span<const astia::u8>(sta, 6),
+                         astia::span<const astia::u8>(bssid, 6), snonce);
+
+        astia_wifi_connect request{};
+
+        if (!wpad::make_connect(index, ssid, passphrase, request))
+            return 2;
+
+        if (!link.send(ASTIA_NL_WIFI_CONNECT, body_of(&request, sizeof request)))
+            return 1;
+
+        astia::u8 reply[astia::wifi::eapol_frame_max];
+
+        for (int attempts = 0; attempts < 64; ++attempts) {
+            astia::u8      buffer[1024];
+            astia_nlmsghdr header{};
+
+            if (!link.receive(buffer, sizeof buffer, header))
+                return 1;
+
+            const astia::usz body_length = header.length - sizeof header;
+
+            if (header.type == ASTIA_NLMSG_ERROR) {
+                astia_nlmsgerr error{};
+
+                if (body_length >= sizeof error)
+                    std::memcpy(&error, buffer + sizeof header, sizeof error);
+
+                if (error.error != 0)
+                    return 1;
+
+                continue;
+            }
+
+            if (header.type != ASTIA_NL_WIFI_EAPOL ||
+                body_length < sizeof(astia_wifi_eapol))
+                continue;
+
+            astia_wifi_eapol message{};
+
+            std::memcpy(&message, buffer + sizeof header, sizeof message);
+
+            const astia::usz reply_length = supplicant.receive(
+                astia::span<const astia::u8>(message.frame, message.length), reply,
+                sizeof reply);
+            if (reply_length != 0) {
+                astia_wifi_eapol out{};
+
+                out.index  = index;
+                out.length = static_cast<astia::u16>(reply_length);
+
+                std::memcpy(out.frame, reply, reply_length);
+
+                if (!link.send(ASTIA_NL_WIFI_EAPOL_SEND, body_of(&out, sizeof out)))
+                    return 1;
+            }
+
+            if (supplicant.step() == astia::wifi::handshake_step::complete) {
+                std::printf("wpad: handshake complete\n");
+
+                return 0;
+            }
+        }
+
+        std::printf("wpad: handshake did not complete\n");
+
+        return 1;
+    }
+
     void usage() {
         std::printf("usage: wpad list\n"
                     "       wpad scan <ifindex>\n"
                     "       wpad results\n"
                     "       wpad connect <ifindex> <ssid> [passphrase]\n"
-                    "       wpad disconnect <ifindex>\n");
+                    "       wpad disconnect <ifindex>\n"
+                    "       wpad handshake <ifindex> <ssid> <passphrase>\n");
     }
 } // namespace
 
@@ -147,6 +244,15 @@ int main(int argc, char** argv) {
             return 1;
 
         return link.expect_ack() == 0 ? 0 : 1;
+    }
+
+    if (std::strcmp(command, "handshake") == 0 && argc >= 5) {
+        astia::u32 index = 0;
+
+        if (!parse_index(argv[2], index))
+            return 2;
+
+        return run_handshake(link, index, argv[3], argv[4]);
     }
 
     usage();
