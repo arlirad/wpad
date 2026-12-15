@@ -56,17 +56,17 @@ namespace wpad {
             return true;
         }
 
-        /// Returns true when the daemon should stop.
-        bool handle_control(int client, const char* line) {
+        /// Fill `reply` for one control line.  Returns true to stop serving.
+        bool handle_control(const char* line, char* reply, astia::usz capacity) {
             const control_command command = parse_control(line);
 
             switch (command.kind) {
             case control_kind::ping:
-                (void) write(client, "pong\n", 5);
+                snprintf(reply, capacity, "pong\n");
 
                 return false;
             case control_kind::quit:
-                (void) write(client, "bye\n", 4);
+                snprintf(reply, capacity, "bye\n");
 
                 return true;
             case control_kind::connect: {
@@ -78,10 +78,7 @@ namespace wpad {
                     status = connect_network(link, command.index, command.ssid,
                                              command.passphrase);
 
-                char reply[32]{};
-
-                snprintf(reply, sizeof reply, "rc=%d\n", status);
-                (void) write(client, reply, strlen(reply));
+                snprintf(reply, capacity, "rc=%d\n", status);
 
                 return false;
             }
@@ -89,7 +86,7 @@ namespace wpad {
                 break;
             }
 
-            (void) write(client, "invalid\n", 8);
+            snprintf(reply, capacity, "invalid\n");
 
             return false;
         }
@@ -146,8 +143,8 @@ namespace wpad {
     int serve(const char* path) {
         (void) unlink(path);
 
-        const int listener = socket(AF_UNIX, SOCK_STREAM, 0);
-        if (listener < 0) {
+        const int fd = socket(AF_UNIX, SOCK_DGRAM, 0);
+        if (fd < 0) {
             printf("wpad: control socket failed\n");
 
             return 1;
@@ -156,11 +153,9 @@ namespace wpad {
         sockaddr_un address{};
 
         if (!fill_address(address, path) ||
-            bind(listener, reinterpret_cast<const sockaddr*>(&address), sizeof address) !=
-                0 ||
-            listen(listener, 4) != 0) {
-            printf("wpad: cannot listen on %s\n", path);
-            (void) close(listener);
+            bind(fd, reinterpret_cast<const sockaddr*>(&address), sizeof address) != 0) {
+            printf("wpad: cannot bind %s\n", path);
+            (void) close(fd);
 
             return 1;
         }
@@ -168,59 +163,76 @@ namespace wpad {
         printf("wpad: serving on %s\n", path);
 
         while (true) {
-            const int client = accept(listener, nullptr, nullptr);
-            if (client < 0)
-                continue;
-
             char line[256]{};
 
-            const long length = read(client, line, sizeof line - 1);
+            sockaddr_un client{};
+            socklen_t   client_length = sizeof client;
 
-            if (length <= 0) {
-                (void) close(client);
+            const long length =
+                recvfrom(fd, line, sizeof line - 1, 0,
+                         reinterpret_cast<sockaddr*>(&client), &client_length);
 
+            if (length <= 0)
                 continue;
-            }
 
-            const bool stop = handle_control(client, line);
+            char reply[64]{};
 
-            (void) close(client);
+            const bool stop = handle_control(line, reply, sizeof reply);
+
+            (void) sendto(fd, reply, strlen(reply), 0,
+                          reinterpret_cast<const sockaddr*>(&client), client_length);
 
             if (stop)
                 break;
         }
 
-        (void) close(listener);
+        (void) close(fd);
         (void) unlink(path);
 
         return 0;
     }
 
     int control(const char* path, const char* line) {
-        const int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+        const int fd = socket(AF_UNIX, SOCK_DGRAM, 0);
         if (fd < 0)
             return 1;
 
-        sockaddr_un address{};
+        char local_path[64]{};
 
-        if (!fill_address(address, path) ||
-            connect(fd, reinterpret_cast<const sockaddr*>(&address), sizeof address) !=
-                0) {
-            printf("wpad: cannot reach %s\n", path);
+        sockaddr_un local{};
+
+        snprintf(local_path, sizeof local_path, "/tmp/wpad-client-%d",
+                 static_cast<int>(getpid()));
+        (void) unlink(local_path);
+
+        if (!fill_address(local, local_path) ||
+            bind(fd, reinterpret_cast<const sockaddr*>(&local), sizeof local) != 0) {
+            printf("wpad: cannot bind client socket\n");
             (void) close(fd);
 
             return 1;
         }
 
-        (void) write(fd, line, strlen(line));
+        sockaddr_un server{};
+
+        if (!fill_address(server, path) ||
+            sendto(fd, line, strlen(line), 0, reinterpret_cast<const sockaddr*>(&server),
+                   sizeof server) < 0) {
+            printf("wpad: cannot reach %s\n", path);
+            (void) close(fd);
+            (void) unlink(local_path);
+
+            return 1;
+        }
 
         char       reply[256]{};
-        const long length = read(fd, reply, sizeof reply - 1);
+        const long length = recvfrom(fd, reply, sizeof reply - 1, 0, nullptr, nullptr);
 
         if (length > 0)
             printf("%s", reply);
 
         (void) close(fd);
+        (void) unlink(local_path);
 
         return 0;
     }
