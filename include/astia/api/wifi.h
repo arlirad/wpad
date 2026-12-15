@@ -79,7 +79,7 @@ typedef struct astia_wifi_connect {
 #define ASTIA_WIFI_EAPOL_GROUP 1
 
 /* Largest EAPOL frame carried over the ABI. */
-#define ASTIA_WIFI_EAPOL_MAX 256
+#define ASTIA_WIFI_EAPOL_MAX 248
 
 /* One EAPOL frame, an ASTIA_NL_WIFI_EAPOL event row or the body of
  * ASTIA_NL_WIFI_EAPOL_SEND. */

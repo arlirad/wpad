@@ -1,7 +1,7 @@
 #include "requests.hpp"
 
-#include <cstdio>
-#include <cstring>
+#include <stdio.h>
+#include <string.h>
 
 namespace {
     int failures = 0;
@@ -10,7 +10,7 @@ namespace {
         if (condition)
             return;
 
-        std::printf("FAIL %s\n", text);
+        printf("FAIL %s\n", text);
         ++failures;
     }
 } // namespace
@@ -25,10 +25,10 @@ int main() {
     check(wpad::make_connect(3, "astia-secure", "secret123", connect),
           "connect request builds");
     check(connect.index == 3, "connect index is encoded");
-    check(connect.ssid_length == 12 && std::memcmp(connect.ssid, "astia-secure", 12) == 0,
+    check(connect.ssid_length == 12 && memcmp(connect.ssid, "astia-secure", 12) == 0,
           "ssid is copied");
     check(connect.passphrase_length == 9 &&
-              std::memcmp(connect.passphrase, "secret123", 9) == 0,
+              memcmp(connect.passphrase, "secret123", 9) == 0,
           "passphrase is copied");
 
     astia_wifi_connect open{};
@@ -46,12 +46,12 @@ int main() {
           "too long passphrase is rejected");
 
     if (failures != 0) {
-        std::printf("%d failure(s)\n", failures);
+        printf("%d failure(s)\n", failures);
 
         return 1;
     }
 
-    std::printf("requests: all checks passed\n");
+    printf("requests: all checks passed\n");
 
     return 0;
 }

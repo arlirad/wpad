@@ -2,7 +2,7 @@
 
 #include <sys/socket.h>
 
-#include <cstring>
+#include <string.h>
 #include <unistd.h>
 
 namespace {
@@ -26,13 +26,22 @@ namespace wpad {
         if (_fd < 0)
             return false;
 
-        astia_sockaddr_nl address{};
+        // The Astia libc forwards an AF_NETLINK address starting after
+        // sa_family, while the kernel decodes an astia_sockaddr_nl whose
+        // first field is the family.  Repeating the family makes both sides
+        // agree without a libc change.
+        struct __attribute__((packed)) {
+            unsigned short    family;
 
-        address.nl_family = AF_NETLINK;
-        address.nl_groups = groups;
+            astia_sockaddr_nl inner;
+        } address{};
 
-        return bind(_fd, reinterpret_cast<const sockaddr*>(&address), sizeof address) ==
-               0;
+        address.family          = AF_NETLINK;
+        address.inner.nl_family = AF_NETLINK;
+        address.inner.nl_groups = groups;
+
+        return bind(_fd, reinterpret_cast<const sockaddr*>(&address),
+                    sizeof address) == 0;
     }
 
     bool netlink::send(astia::u16 type, astia::span<const astia::u8> body) {
@@ -46,10 +55,10 @@ namespace wpad {
         header.type   = type;
         header.seq    = netlink_sequence;
 
-        std::memcpy(buffer, &header, sizeof header);
+        memcpy(buffer, &header, sizeof header);
 
         if (!body.empty())
-            std::memcpy(buffer + sizeof header, body.data(), body.size());
+            memcpy(buffer + sizeof header, body.data(), body.size());
 
         astia_sockaddr_nl destination{};
 
@@ -72,7 +81,7 @@ namespace wpad {
         if (received < static_cast<long>(sizeof header))
             return false;
 
-        std::memcpy(&header, buffer, sizeof header);
+        memcpy(&header, buffer, sizeof header);
 
         return header.length >= sizeof header &&
                header.length <= static_cast<astia::u32>(received);
@@ -91,7 +100,7 @@ namespace wpad {
 
         astia_nlmsgerr error{};
 
-        std::memcpy(&error, buffer + sizeof header, sizeof error);
+        memcpy(&error, buffer + sizeof header, sizeof error);
 
         return error.error;
     }
@@ -114,7 +123,7 @@ namespace wpad {
                 astia_nlmsgerr error{};
 
                 if (header.length >= sizeof header + sizeof error)
-                    std::memcpy(&error, buffer + sizeof header, sizeof error);
+                    memcpy(&error, buffer + sizeof header, sizeof error);
 
                 return error.error != 0 ? error.error : -1;
             }

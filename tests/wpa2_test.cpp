@@ -3,7 +3,7 @@
 #include "handshake.hpp"
 #include "wpa2.hpp"
 
-#include <cstdio>
+#include <stdio.h>
 
 namespace {
     using astia::span;
@@ -17,7 +17,7 @@ namespace {
         if (condition)
             return;
 
-        std::printf("FAIL %s\n", text);
+        printf("FAIL %s\n", text);
         ++failures;
     }
 
@@ -354,12 +354,12 @@ int main() {
     test_handshake();
 
     if (failures != 0) {
-        std::printf("%d failure(s)\n", failures);
+        printf("%d failure(s)\n", failures);
 
         return 1;
     }
 
-    std::printf("wpa2: all checks passed\n");
+    printf("wpa2: all checks passed\n");
 
     return 0;
 }
