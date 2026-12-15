@@ -31,7 +31,7 @@ namespace wpad {
         // first field is the family.  Repeating the family makes both sides
         // agree without a libc change.
         struct __attribute__((packed)) {
-            unsigned short    family;
+            unsigned short family;
 
             astia_sockaddr_nl inner;
         } address{};
@@ -40,8 +40,8 @@ namespace wpad {
         address.inner.nl_family = AF_NETLINK;
         address.inner.nl_groups = groups;
 
-        return bind(_fd, reinterpret_cast<const sockaddr*>(&address),
-                    sizeof address) == 0;
+        return bind(_fd, reinterpret_cast<const sockaddr*>(&address), sizeof address) ==
+               0;
     }
 
     bool netlink::send(astia::u16 type, astia::span<const astia::u8> body) {

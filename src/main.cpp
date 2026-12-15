@@ -29,7 +29,7 @@ namespace {
         }
 
         printf("%u %s %s\n", static_cast<unsigned>(row.index), name,
-                    row.connected != 0 ? "connected" : "disconnected");
+               row.connected != 0 ? "connected" : "disconnected");
 
         return 0;
     }
@@ -49,8 +49,8 @@ namespace {
         }
 
         printf("%s ch%u %d dBm %s\n", ssid, static_cast<unsigned>(row.channel),
-                    static_cast<int>(row.signal),
-                    row.cipher == ASTIA_WIFI_CIPHER_WPA2_PSK ? "wpa2" : "open");
+               static_cast<int>(row.signal),
+               row.cipher == ASTIA_WIFI_CIPHER_WPA2_PSK ? "wpa2" : "open");
 
         return 0;
     }
@@ -78,8 +78,7 @@ namespace {
 
         if (!astia::wifi::derive_pmk(
                 astia::span<const astia::u8>(
-                    reinterpret_cast<const astia::u8*>(passphrase),
-                    strlen(passphrase)),
+                    reinterpret_cast<const astia::u8*>(passphrase), strlen(passphrase)),
                 astia::span<const astia::u8>(reinterpret_cast<const astia::u8*>(ssid),
                                              strlen(ssid)),
                 pmk)) {
@@ -143,8 +142,7 @@ namespace {
 
             const astia::usz body_length = header.length - sizeof header;
 
-            printf("wpad: msg type=%x len=%u\n",
-                   static_cast<unsigned>(header.type),
+            printf("wpad: msg type=%x len=%u\n", static_cast<unsigned>(header.type),
                    static_cast<unsigned>(header.length));
 
             if (header.type == ASTIA_NLMSG_ERROR) {
@@ -196,11 +194,11 @@ namespace {
 
     void usage() {
         printf("usage: wpad list\n"
-                    "       wpad scan <ifindex>\n"
-                    "       wpad results\n"
-                    "       wpad connect <ifindex> <ssid> [passphrase]\n"
-                    "       wpad disconnect <ifindex>\n"
-                    "       wpad handshake <ifindex> <ssid> <passphrase>\n");
+               "       wpad scan <ifindex>\n"
+               "       wpad results\n"
+               "       wpad connect <ifindex> <ssid> [passphrase]\n"
+               "       wpad disconnect <ifindex>\n"
+               "       wpad handshake <ifindex> <ssid> <passphrase>\n");
     }
 } // namespace
 
