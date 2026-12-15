@@ -7,6 +7,9 @@ sysroot=${ASTIA_SYSROOT:-/tmp/astia-zsh-build/sysroot}
 crt0=${ASTIA_CRT0:-$sysroot/lib/crt0.o}
 clang=${CLANG:-clang}
 arch=${ASTIA_ARCH:-x86_64}
+# With dbus enabled the image links dynamically against the shared libc and
+# libdbus; otherwise it is a static freestanding binary.
+dbus=${ASTIA_DBUS:-0}
 
 case "$arch" in
     x86_64)
@@ -46,11 +49,19 @@ common_flags="--target=$target -std=c++20 -ffreestanding -fno-builtin \
     -nostdinc -isystem $resource_dir/include -isystem $sysroot/lib/include \
     -isystem $sysroot/include -I$root/src -I$root/include"
 
+if [ "$dbus" = 1 ]; then
+    common_flags="$common_flags -isystem $sysroot/lib/include/dbus-1.0 -DWPAD_DBUS=1"
+fi
+
 objects=
 
 for source in "$root"/src/*.cpp; do
     name=$(basename "$source" .cpp)
     object="$out/obj/$name.o"
+
+    if [ "$name" = dbus ] && [ "$dbus" = 0 ]; then
+        continue
+    fi
 
     extra=
 
@@ -60,16 +71,28 @@ for source in "$root"/src/*.cpp; do
         extra=-fhosted
     fi
 
+    if [ "$dbus" = 1 ]; then
+        extra="$extra -fPIE"
+    fi
+
     $clang $common_flags $extra -c "$source" -o "$object"
     objects="$objects $object"
 done
 
-$clang $link_flags --target="$target" -ffreestanding -fno-builtin -fno-pic \
-    -fno-pie -fno-stack-protector -fno-asynchronous-unwind-tables $arch_flags \
-    -nostdinc -isystem "$resource_dir/include" -isystem "$sysroot/lib/include" \
-    -isystem "$sysroot/include" \
-    -nostdlib -nostartfiles -nodefaultlibs -static -Wl,-no-pie -Wl,-e,_start \
-    $base_flag -o "$out/bin/wpad" \
-    "$crt0" $objects "$sysroot/lib/libastia_libc.a" "$builtins"
+if [ "$dbus" = 1 ]; then
+    $clang $link_flags --target="$target" -nostdlib -Wl,-Bdynamic -Wl,-pie \
+        -Wl,-e,_start -Wl,--dynamic-linker=/lib/ld.astia.so \
+        -Wl,-rpath-link,"$sysroot/lib" -o "$out/bin/wpad" \
+        "$crt0" $objects "$sysroot/lib/libc.so" \
+        "$sysroot/lib/libdbus-1.so.3" "$builtins"
+else
+    $clang $link_flags --target="$target" -ffreestanding -fno-builtin -fno-pic \
+        -fno-pie -fno-stack-protector -fno-asynchronous-unwind-tables $arch_flags \
+        -nostdinc -isystem "$resource_dir/include" -isystem "$sysroot/lib/include" \
+        -isystem "$sysroot/include" \
+        -nostdlib -nostartfiles -nodefaultlibs -static -Wl,-no-pie -Wl,-e,_start \
+        $base_flag -o "$out/bin/wpad" \
+        "$crt0" $objects "$sysroot/lib/libastia_libc.a" "$builtins"
+fi
 
 echo "built wpad: $out/bin/wpad"

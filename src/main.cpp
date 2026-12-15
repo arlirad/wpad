@@ -2,6 +2,7 @@
 
 #include "connect.hpp"
 #include "daemon.hpp"
+#include "dbus.hpp"
 #include "netlink.hpp"
 #include "requests.hpp"
 #include "wpa2.hpp"
@@ -164,6 +165,34 @@ int main(int argc, char** argv) {
 
         return wpad::connect_network(link, index, argv[3], argv[4]);
     }
+
+#if defined(WPAD_DBUS)
+    if (strcmp(command, "dbus") == 0)
+        return wpad::serve_dbus();
+
+    if (strcmp(command, "dbus-ctl") == 0 && argc >= 3) {
+        if (strcmp(argv[2], "ping") == 0)
+            return wpad::call_dbus("Ping", 0, "", "");
+
+        if (strcmp(argv[2], "disconnect") == 0 && argc >= 4) {
+            astia::u32 index = 0;
+
+            if (!parse_index(argv[3], index))
+                return 2;
+
+            return wpad::call_dbus("Disconnect", index, "", "");
+        }
+
+        if (strcmp(argv[2], "connect") == 0 && argc >= 6) {
+            astia::u32 index = 0;
+
+            if (!parse_index(argv[3], index))
+                return 2;
+
+            return wpad::call_dbus("Connect", index, argv[4], argv[5]);
+        }
+    }
+#endif
 
     if (strcmp(command, "serve") == 0)
         return wpad::serve(argc >= 3 ? argv[2] : wpad::control_path);

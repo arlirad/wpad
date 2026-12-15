@@ -26,7 +26,7 @@ target_link_libraries(wpad_core PUBLIC supplicant)
 target_include_directories(wpad_core PUBLIC src include)
 target_compile_options(wpad_core PRIVATE -Wall -Wextra -Werror -pedantic)
 
-add_executable(wpad src/main.cpp)
+add_executable(wpad src/main.cpp tests/dbus_stub.cpp)
 target_link_libraries(wpad PRIVATE wpad_core)
 target_compile_options(wpad PRIVATE -Wall -Wextra -Werror -pedantic)
 

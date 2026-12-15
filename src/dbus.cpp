@@ -1,0 +1,207 @@
+#include "dbus.hpp"
+
+#include <astia/api/wifi.h>
+#include <astia/span.hpp>
+
+#include "connect.hpp"
+#include "netlink.hpp"
+#include <dbus/dbus.h>
+
+#include <stdio.h>
+#include <string.h>
+
+namespace wpad {
+    namespace {
+        constexpr const char* bus_name       = "org.astia.wpad";
+        constexpr const char* object_path    = "/org/astia/wpad";
+        constexpr const char* interface_name = "org.astia.wpad";
+
+        DBusHandlerResult handle(DBusConnection* connection, DBusMessage* message,
+                                 void* user_data) {
+            (void) user_data;
+
+            printf("wpad: method %s path %s\n", dbus_message_get_member(message),
+                   dbus_message_get_path(message));
+
+            if (!dbus_message_has_path(message, object_path))
+                return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+
+            if (dbus_message_is_method_call(message, interface_name, "Ping")) {
+                DBusMessage* reply = dbus_message_new_method_return(message);
+
+                dbus_message_append_args(reply, DBUS_TYPE_STRING, "pong",
+                                         DBUS_TYPE_INVALID);
+                dbus_connection_send(connection, reply, nullptr);
+                dbus_connection_flush(connection);
+                dbus_message_unref(reply);
+
+                return DBUS_HANDLER_RESULT_HANDLED;
+            }
+
+            if (dbus_message_is_method_call(message, interface_name, "Connect")) {
+                DBusError     error;
+                dbus_uint32_t index      = 0;
+                const char*   ssid       = nullptr;
+                const char*   passphrase = nullptr;
+
+                dbus_error_init(&error);
+
+                if (!dbus_message_get_args(message, &error, DBUS_TYPE_UINT32, &index,
+                                           DBUS_TYPE_STRING, &ssid, DBUS_TYPE_STRING,
+                                           &passphrase, DBUS_TYPE_INVALID)) {
+                    printf("wpad: bad Connect arguments: %s\n", error.message);
+                    dbus_error_free(&error);
+
+                    return DBUS_HANDLER_RESULT_HANDLED;
+                }
+
+                netlink link;
+
+                int status = 1;
+
+                if (link.open())
+                    status = connect_network(link, index, ssid, passphrase);
+
+                DBusMessage* reply = dbus_message_new_method_return(message);
+
+                dbus_message_append_args(reply, DBUS_TYPE_INT32, &status,
+                                         DBUS_TYPE_INVALID);
+                dbus_connection_send(connection, reply, nullptr);
+                dbus_connection_flush(connection);
+                dbus_message_unref(reply);
+
+                return DBUS_HANDLER_RESULT_HANDLED;
+            }
+
+            if (dbus_message_is_method_call(message, interface_name, "Disconnect")) {
+                dbus_uint32_t index = 0;
+
+                dbus_message_get_args(message, nullptr, DBUS_TYPE_UINT32, &index,
+                                      DBUS_TYPE_INVALID);
+
+                int status = 0;
+
+                netlink              link;
+                astia_wifi_interface request{};
+
+                request.index = index;
+
+                if (!link.open() ||
+                    !link.send(ASTIA_NL_WIFI_DISCONNECT,
+                               astia::span<const astia::u8>(
+                                   reinterpret_cast<const astia::u8*>(&request),
+                                   sizeof request)))
+                    status = 1;
+
+                DBusMessage* reply = dbus_message_new_method_return(message);
+
+                dbus_message_append_args(reply, DBUS_TYPE_INT32, &status,
+                                         DBUS_TYPE_INVALID);
+                dbus_connection_send(connection, reply, nullptr);
+                dbus_connection_flush(connection);
+                dbus_message_unref(reply);
+
+                return DBUS_HANDLER_RESULT_HANDLED;
+            }
+
+            return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+        }
+    } // namespace
+
+    int serve_dbus() {
+        DBusError error;
+
+        dbus_error_init(&error);
+
+        DBusConnection* connection = dbus_bus_get(DBUS_BUS_SYSTEM, &error);
+        if (connection == nullptr) {
+            printf("wpad: system bus unavailable: %s\n", error.message);
+            dbus_error_free(&error);
+
+            return 1;
+        }
+
+        if (dbus_bus_request_name(connection, bus_name, DBUS_NAME_FLAG_REPLACE_EXISTING,
+                                  &error) < 0) {
+            printf("wpad: cannot own %s: %s\n", bus_name, error.message);
+            dbus_error_free(&error);
+
+            return 1;
+        }
+
+        dbus_connection_add_filter(connection, handle, nullptr, nullptr);
+
+        printf("wpad: serving %s on %s\n", bus_name, object_path);
+
+        while (dbus_connection_read_write_dispatch(connection, -1)) {
+        }
+
+        return 0;
+    }
+
+    int call_dbus(const char* method, astia::u32 index, const char* ssid,
+                  const char* passphrase) {
+        DBusError error;
+
+        dbus_error_init(&error);
+
+        printf("wpad: client getting bus\n");
+
+        DBusConnection* connection = dbus_bus_get(DBUS_BUS_SYSTEM, &error);
+        if (connection == nullptr) {
+            printf("wpad: system bus unavailable: %s\n", error.message);
+            dbus_error_free(&error);
+
+            return 1;
+        }
+
+        printf("wpad: client building %s\n", method);
+
+        DBusMessage* message =
+            dbus_message_new_method_call(bus_name, object_path, interface_name, method);
+        if (message == nullptr)
+            return 1;
+
+        dbus_uint32_t bus_index = index;
+
+        if (strcmp(method, "Connect") == 0)
+            dbus_message_append_args(message, DBUS_TYPE_UINT32, &bus_index,
+                                     DBUS_TYPE_STRING, &ssid, DBUS_TYPE_STRING,
+                                     &passphrase, DBUS_TYPE_INVALID);
+        else if (strcmp(method, "Disconnect") == 0)
+            dbus_message_append_args(message, DBUS_TYPE_UINT32, &bus_index,
+                                     DBUS_TYPE_INVALID);
+
+        printf("wpad: client sending\n");
+
+        DBusMessage* reply =
+            dbus_connection_send_with_reply_and_block(connection, message, 5000, &error);
+
+        printf("wpad: client reply=%d\n", reply != nullptr ? 1 : 0);
+
+        dbus_message_unref(message);
+
+        if (reply == nullptr) {
+            printf("wpad: call failed: %s\n", error.message);
+            dbus_error_free(&error);
+
+            return 1;
+        }
+
+        if (dbus_message_get_args(reply, nullptr, DBUS_TYPE_INT32, &bus_index,
+                                  DBUS_TYPE_INVALID)) {
+            printf("rc=%d\n", static_cast<int>(bus_index));
+        }
+        else {
+            const char* text = nullptr;
+
+            if (dbus_message_get_args(reply, nullptr, DBUS_TYPE_STRING, &text,
+                                      DBUS_TYPE_INVALID))
+                printf("%s\n", text);
+        }
+
+        dbus_message_unref(reply);
+
+        return 0;
+    }
+} // namespace wpad
