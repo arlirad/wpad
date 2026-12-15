@@ -71,6 +71,37 @@ namespace {
         return true;
     }
 
+    /// Install the pairwise TK and the group key from the completed
+    /// handshake.
+    bool install_keys(wpad::netlink& link, astia::u32 index,
+                      const astia::wifi::handshake& supplicant) {
+        astia_wifi_key request{};
+
+        request.index  = index;
+        request.kind   = ASTIA_WIFI_KEY_PAIRWISE;
+        request.length = 16;
+
+        const astia::u8* tk = supplicant.ptk() + astia::wifi::tk_offset;
+
+        for (astia::usz i = 0; i < 16; ++i) {
+            request.key[i] = tk[i];
+        }
+
+        if (!link.send(ASTIA_NL_WIFI_SET_KEY, body_of(&request, sizeof request)))
+            return false;
+
+        request        = {};
+        request.index  = index;
+        request.kind   = ASTIA_WIFI_KEY_GROUP;
+        request.length = static_cast<astia::u8>(supplicant.gtk().size());
+
+        for (astia::usz i = 0; i < supplicant.gtk().size(); ++i) {
+            request.key[i] = supplicant.gtk()[i];
+        }
+
+        return link.send(ASTIA_NL_WIFI_SET_KEY, body_of(&request, sizeof request));
+    }
+
     /// Drive the four-way handshake against the driver's AP simulation.
     int run_handshake(wpad::netlink& link, astia::u32 index, const char* ssid,
                       const char* passphrase) {
@@ -181,7 +212,8 @@ namespace {
             }
 
             if (supplicant.step() == astia::wifi::handshake_step::complete) {
-                printf("wpad: handshake complete\n");
+                printf("wpad: handshake complete keys=%d\n",
+                       install_keys(link, index, supplicant) ? 1 : 0);
 
                 return 0;
             }
