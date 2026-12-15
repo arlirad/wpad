@@ -51,7 +51,9 @@ namespace astia::wifi {
         u8             _bssid[6]{};
         u8             _snonce[snonce_bytes]{};
         u8             _ptk[48]{};
+        u8             _anonce[32]{};
         u8             _replay[8]{};
+        bool           _has_anonce = false;
         u8             _gtk[gtk_max_bytes]{};
         usz            _gtk_length = 0;
         handshake_step _step       = handshake_step::idle;

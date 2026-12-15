@@ -20,6 +20,16 @@ namespace astia::wifi {
                 destination[index] = source[index];
             }
         }
+
+        /// Big-endian replay counter comparison.
+        bool replay_before(const u8* candidate, const u8* stored) {
+            for (usz index = 0; index < 8; ++index) {
+                if (candidate[index] != stored[index])
+                    return candidate[index] < stored[index];
+            }
+
+            return false;
+        }
     } // namespace
 
     void handshake::begin(const u8 pmk[32], span<const u8> sta, span<const u8> bssid,
@@ -46,7 +56,12 @@ namespace astia::wifi {
         const bool mic = (key.key_info & key_info_mic) != 0;
 
         if (ack && !mic) {
-            // Message 1: the AP nonce derives the pairwise key.
+            // Message 1 (or its retransmission): the AP nonce derives the
+            // pairwise key.
+            copy_bytes(_anonce, key.nonce, sizeof _anonce);
+
+            _has_anonce = true;
+
             if (!derive_ptk(_pmk, span<const u8>(key.nonce, sizeof key.nonce),
                             span<const u8>(_snonce, sizeof _snonce),
                             span<const u8>(_bssid, 6), span<const u8>(_sta, 6), _ptk)) {
@@ -82,7 +97,16 @@ namespace astia::wifi {
         }
 
         if (ack && mic) {
-            // Message 3: verify the MIC, unwrap the key data and install.
+            // Message 3: it must follow message 1, use its nonce and not
+            // replay an older counter.
+            if (!_has_anonce || !same_bytes(key.nonce, _anonce, sizeof _anonce) ||
+                replay_before(key.replay, _replay)) {
+                _step = handshake_step::failed;
+
+                return 0;
+            }
+
+            // Verify the MIC, unwrap the key data and install.
             u8 copy[eapol_frame_max];
 
             if (frame.size() > sizeof copy) {

@@ -335,6 +335,38 @@ namespace {
         const usz final_length = supplicant.receive(
             span<const u8>(frame, message3_length), reply, sizeof reply);
 
+        // A message 3 with a stale replay counter is refused.
+        {
+            handshake replay;
+
+            replay.begin(pmk, span<const u8>(sta, 6), span<const u8>(bssid, 6), snonce);
+
+            eapol_key first = message1;
+
+            u8        f[160];
+            const usz f_length = build_eapol_key(first, span<const u8>(), f, sizeof f);
+
+            (void) replay.receive(span<const u8>(f, f_length), reply, sizeof reply);
+
+            eapol_key stale = message3;
+
+            stale.replay[0] = 0;
+
+            for (usz index = 0; index < 8; ++index) {
+                stale.replay[index] = 0;
+            }
+
+            const usz stale_length = build_eapol_key(
+                stale, span<const u8>(key_data, sizeof key_data), f, sizeof f);
+
+            eapol_mic(ptk + kck_offset, f, stale_length);
+            check(replay.receive(span<const u8>(f, stale_length), reply, sizeof reply) ==
+                      0,
+                  "stale message 3 is refused");
+            check(replay.step() == handshake_step::failed,
+                  "stale message 3 fails the handshake");
+        }
+
         check(final_length != 0, "message 4 is produced");
         check(supplicant.step() == handshake_step::complete, "handshake completes");
         check(supplicant.gtk().size() == 16, "GTK is extracted");
