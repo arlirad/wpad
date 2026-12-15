@@ -87,7 +87,7 @@ namespace wpad {
         if (!send(type, astia::span<const astia::u8>()))
             return -1;
 
-        for (;;) {
+        while (true) {
             astia::u8      buffer[1024];
             astia_nlmsghdr header{};
 
@@ -112,7 +112,6 @@ namespace wpad {
                 const int result =
                     callback(header, astia::span<const astia::u8>(buffer + sizeof header,
                                                                   body_length));
-
                 if (result < 0)
                     return result;
             }

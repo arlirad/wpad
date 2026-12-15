@@ -22,8 +22,9 @@ namespace {
 
         char name[ASTIA_WIFI_NAME_MAX + 1]{};
 
-        for (astia::u8 index = 0; index < row.name_length; ++index)
+        for (astia::u8 index = 0; index < row.name_length; ++index) {
             name[index] = row.name[index];
+        }
 
         std::printf("%u %s %s\n", static_cast<unsigned>(row.index), name,
                     row.connected != 0 ? "connected" : "disconnected");
@@ -41,8 +42,9 @@ namespace {
 
         char ssid[ASTIA_WIFI_SSID_MAX + 1]{};
 
-        for (astia::u8 index = 0; index < row.ssid_length; ++index)
+        for (astia::u8 index = 0; index < row.ssid_length; ++index) {
             ssid[index] = row.ssid[index];
+        }
 
         std::printf("%s ch%u %d dBm %s\n", ssid, static_cast<unsigned>(row.channel),
                     static_cast<int>(row.signal),
@@ -55,7 +57,8 @@ namespace {
         if (text == nullptr || *text == '\0')
             return false;
 
-        char*               end   = nullptr;
+        char* end = nullptr;
+
         const unsigned long value = std::strtoul(text, &end, 10);
 
         if (end == text || *end != '\0')
