@@ -9,4 +9,8 @@ namespace wpad {
     int call_dbus(const char*, astia::u32, const char*, const char*) {
         return 1;
     }
+
+    int dbus_selftest() {
+        return 1;
+    }
 } // namespace wpad

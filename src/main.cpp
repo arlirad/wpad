@@ -84,6 +84,8 @@ namespace {
 } // namespace
 
 int main(int argc, char** argv) {
+    printf("wpad: main argc=%d\n", argc);
+
     if (argc < 2) {
         usage();
 
@@ -169,6 +171,9 @@ int main(int argc, char** argv) {
 #if defined(WPAD_DBUS)
     if (strcmp(command, "dbus") == 0)
         return wpad::serve_dbus();
+
+    if (strcmp(command, "dbus-selftest") == 0)
+        return wpad::dbus_selftest();
 
     if (strcmp(command, "dbus-ctl") == 0 && argc >= 3) {
         if (strcmp(argv[2], "ping") == 0)

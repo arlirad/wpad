@@ -10,4 +10,7 @@ namespace wpad {
     /// `method` is "Ping", "Connect" or "Disconnect".
     int call_dbus(const char* method, astia::u32 index, const char* ssid,
                   const char* passphrase);
+
+    /// Exercise DBusMessage argument marshalling in isolation.
+    int dbus_selftest();
 } // namespace wpad

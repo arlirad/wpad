@@ -141,6 +141,61 @@ namespace wpad {
         return 0;
     }
 
+    int dbus_selftest() {
+        printf("selftest: begin\n");
+
+        DBusMessage* call =
+            dbus_message_new_method_call(bus_name, object_path, interface_name, "Ping");
+        if (call == nullptr) {
+            printf("call null\n");
+
+            return 1;
+        }
+
+        dbus_message_set_serial(call, 1);
+
+        printf("selftest: call ok\n");
+
+        DBusMessage* reply = dbus_message_new_method_return(call);
+        if (reply == nullptr) {
+            printf("reply null\n");
+
+            return 1;
+        }
+
+        const dbus_int32_t number = 1;
+
+        if (!dbus_message_append_args(reply, DBUS_TYPE_INT32, &number, DBUS_TYPE_INVALID))
+            printf("int failed\n");
+        else
+            printf("int ok\n");
+
+        const char* literal = "pong";
+
+        if (!dbus_message_append_args(reply, DBUS_TYPE_STRING, &literal,
+                                      DBUS_TYPE_INVALID))
+            printf("literal failed\n");
+        else
+            printf("literal ok\n");
+
+        char buffer[5] = {'p', 'o', 'n', 'g', 0};
+
+        const char* from_buffer = buffer;
+
+        if (!dbus_message_append_args(reply, DBUS_TYPE_STRING, &from_buffer,
+                                      DBUS_TYPE_INVALID))
+            printf("buffer failed\n");
+        else
+            printf("buffer ok\n");
+
+        if (!dbus_message_append_args(reply, DBUS_TYPE_INT32, &number, DBUS_TYPE_INVALID))
+            printf("second int failed\n");
+        else
+            printf("second int ok\n");
+
+        return 0;
+    }
+
     int call_dbus(const char* method, astia::u32 index, const char* ssid,
                   const char* passphrase) {
         DBusError error;
