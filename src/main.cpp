@@ -84,8 +84,6 @@ namespace {
 } // namespace
 
 int main(int argc, char** argv) {
-    printf("wpad: main argc=%d\n", argc);
-
     if (argc < 2) {
         usage();
 

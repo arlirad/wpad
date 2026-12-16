@@ -7,14 +7,60 @@
 #include "netlink.hpp"
 #include <dbus/dbus.h>
 
+#include <dlfcn.h>
+#include <signal.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 namespace wpad {
     namespace {
         constexpr const char* bus_name       = "org.astia.wpad";
         constexpr const char* object_path    = "/org/astia/wpad";
         constexpr const char* interface_name = "org.astia.wpad";
+
+        void crash_handler(int number, siginfo_t* info, void*) {
+            char text[256]{};
+            int  length = snprintf(text, sizeof text, "wpad: signal %d at %p\n",
+                                   number,
+                                   info != nullptr ? info->si_addr : nullptr);
+
+            (void) write(2, text, static_cast<unsigned>(length));
+
+            struct {
+                const char* name;
+                void*       address;
+            } const probes[] = {
+                {"append_args", dlsym(RTLD_DEFAULT, "dbus_message_append_args")},
+                {"send", dlsym(RTLD_DEFAULT, "dbus_connection_send")},
+                {"flush", dlsym(RTLD_DEFAULT, "dbus_connection_flush")},
+                {"malloc", dlsym(RTLD_DEFAULT, "malloc")},
+            };
+
+            for (const auto& probe : probes) {
+                length = snprintf(
+                    text, sizeof text, "  %s=%p delta=%ld\n", probe.name,
+                    probe.address,
+                    static_cast<long>(
+                        reinterpret_cast<unsigned long>(info->si_addr) -
+                        reinterpret_cast<unsigned long>(probe.address)));
+
+                (void) write(2, text, static_cast<unsigned>(length));
+            }
+
+            _exit(139);
+        }
+
+        void install_crash_handler() {
+            struct sigaction action = {};
+
+            action.sa_sigaction = crash_handler;
+            action.sa_flags     = SA_SIGINFO;
+
+            (void) sigaction(SIGSEGV, &action, nullptr);
+            (void) sigaction(SIGILL, &action, nullptr);
+            (void) sigaction(SIGBUS, &action, nullptr);
+        }
 
         DBusHandlerResult handle(DBusConnection* connection, DBusMessage* message,
                                  void* user_data) {
@@ -29,9 +75,9 @@ namespace wpad {
             if (dbus_message_is_method_call(message, interface_name, "Ping")) {
                 DBusMessage* reply = dbus_message_new_method_return(message);
 
-                const dbus_int32_t pong = 1;
+                const char* text = "pong";
 
-                dbus_message_append_args(reply, DBUS_TYPE_INT32, &pong,
+                dbus_message_append_args(reply, DBUS_TYPE_STRING, &text,
                                          DBUS_TYPE_INVALID);
                 dbus_connection_send(connection, reply, nullptr);
                 dbus_connection_flush(connection);
@@ -111,6 +157,8 @@ namespace wpad {
     } // namespace
 
     int serve_dbus() {
+        install_crash_handler();
+
         DBusError error;
 
         dbus_error_init(&error);
@@ -178,6 +226,12 @@ namespace wpad {
         else
             printf("literal ok\n");
 
+        if (!dbus_message_append_args(reply, DBUS_TYPE_STRING, "direct",
+                                      DBUS_TYPE_INVALID))
+            printf("direct failed\n");
+        else
+            printf("direct ok\n");
+
         char buffer[5] = {'p', 'o', 'n', 'g', 0};
 
         const char* from_buffer = buffer;
@@ -198,6 +252,8 @@ namespace wpad {
 
     int call_dbus(const char* method, astia::u32 index, const char* ssid,
                   const char* passphrase) {
+        install_crash_handler();
+
         DBusError error;
 
         dbus_error_init(&error);
