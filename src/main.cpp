@@ -303,6 +303,9 @@ int main(int argc, char** argv) {
         if (strcmp(argv[2], "ping") == 0)
             return wpad::call_dbus("Ping", 0, "", "");
 
+        if (strcmp(argv[2], "status") == 0)
+            return wpad::call_dbus("Status", 0, "", "");
+
         if (strcmp(argv[2], "disconnect") == 0 && argc >= 4) {
             astia::u32 index = 0;
 

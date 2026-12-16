@@ -19,6 +19,35 @@ namespace wpad {
         constexpr const char* object_path    = "/org/astia/wpad";
         constexpr const char* interface_name = "org.astia.wpad";
 
+        char connection_state[16] = "idle";
+
+        void set_state(DBusConnection* connection, const char* state) {
+            astia::usz length = 0;
+
+            while (state[length] != '\0' && length + 1 < sizeof connection_state) {
+                connection_state[length] = state[length];
+
+                ++length;
+            }
+
+            connection_state[length] = '\0';
+
+            DBusMessage* signal =
+                dbus_message_new_signal(object_path, interface_name, "StateChanged");
+            const char* text = state;
+
+            dbus_message_append_args(signal, DBUS_TYPE_STRING, &text, DBUS_TYPE_INVALID);
+            dbus_connection_send(connection, signal, nullptr);
+            dbus_connection_flush(connection);
+            dbus_message_unref(signal);
+        }
+
+        void send_reply(DBusConnection* connection, DBusMessage* reply) {
+            dbus_connection_send(connection, reply, nullptr);
+            dbus_connection_flush(connection);
+            dbus_message_unref(reply);
+        }
+
         void crash_handler(int number, siginfo_t* info, void*) {
             char text[256]{};
             int  length = snprintf(text, sizeof text, "wpad: signal %d at %p\n", number,
@@ -69,6 +98,17 @@ namespace wpad {
             if (!dbus_message_has_path(message, object_path))
                 return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
 
+            if (dbus_message_is_method_call(message, interface_name, "Status")) {
+                DBusMessage* reply = dbus_message_new_method_return(message);
+                const char*  text  = connection_state;
+
+                dbus_message_append_args(reply, DBUS_TYPE_STRING, &text,
+                                         DBUS_TYPE_INVALID);
+                send_reply(connection, reply);
+
+                return DBUS_HANDLER_RESULT_HANDLED;
+            }
+
             if (dbus_message_is_method_call(message, interface_name, "Ping")) {
                 DBusMessage* reply = dbus_message_new_method_return(message);
 
@@ -106,6 +146,8 @@ namespace wpad {
 
                 if (link.open())
                     status = connect_network(link, index, ssid, passphrase);
+
+                set_state(connection, status == 0 ? "connected" : "failed");
 
                 DBusMessage* reply = dbus_message_new_method_return(message);
 
