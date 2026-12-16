@@ -17,6 +17,8 @@ ctest --test-dir build --output-on-failure
 - Supplicant core: WPA2-PSK key derivation, EAPOL-Key framing, four-way
   handshake, AES key wrap/unwrap. Host-tested against the 802.11i, RFC 2202,
   FIPS-197 and RFC 3394 vectors.
+- SAE (WPA3) groundwork: SHA-256/HMAC, P-256 arithmetic, and the Dragonfly
+  password element plus commit/confirm exchange from RFC 7664.
 - Control interfaces:
   - `wpad handshake <if> <ssid> <passphrase>` - one-shot connect.
   - `wpad serve [socket]` + `wpad ctl <command>` - daemon over an AF_UNIX
