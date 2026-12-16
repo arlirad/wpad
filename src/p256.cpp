@@ -21,6 +21,30 @@ namespace astia::wifi {
                                         0x651d06b0u, 0x769886bcu, 0xb3ebbd55u,
                                         0xaa3a93e7u, 0x5ac635d8u};
 
+        /// Order of the generator, little-endian limbs.
+        constexpr u32 group_order[limbs] = {0xfc632551u, 0xf3b9cac2u, 0xa7179e84u,
+                                            0xbce6faadu, 0xffffffffu, 0xffffffffu,
+                                            0u,          0xffffffffu};
+
+        field field_from_limbs(const u32 source[limbs]) {
+            field value{};
+
+            for (usz index = 0; index < limbs; ++index) {
+                value.v[index] = source[index];
+            }
+
+            return value;
+        }
+
+        bool equal_field(const field& left, const field& right) {
+            for (usz index = 0; index < limbs; ++index) {
+                if (left.v[index] != right.v[index])
+                    return false;
+            }
+
+            return true;
+        }
+
         field modulus_field() {
             field value{};
 
@@ -338,16 +362,19 @@ namespace astia::wifi {
             return result;
         }
 
-        void to_bytes(const field& value, u8 out[p256_bytes]) {
-            const field normal = from_montgomery(value);
-
+        /// Big-endian bytes of a plain (non-Montgomery) field value.
+        void to_bytes_raw(const field& value, u8 out[p256_bytes]) {
             for (usz index = 0; index < p256_bytes; ++index) {
                 const usz limb = index / 4;
                 const usz byte = index % 4;
 
                 out[p256_bytes - 1 - index] =
-                    static_cast<u8>(normal.v[limb] >> (byte * 8));
+                    static_cast<u8>(value.v[limb] >> (byte * 8));
             }
+        }
+
+        void to_bytes(const field& value, u8 out[p256_bytes]) {
+            to_bytes_raw(from_montgomery(value), out);
         }
 
         bool from_bytes(span<const u8> data, field& out) {
@@ -377,22 +404,107 @@ namespace astia::wifi {
             return value;
         }
 
+        /// x^3 - 3x + b in Montgomery form.
+        field curve_rhs(const field& x) {
+            field rhs = multiply(square(x), x);
+
+            rhs = subtract(rhs, triple(x));
+
+            return add(rhs, to_montgomery(curve_b_field()));
+        }
+
+        field power(field base, const field& exponent) {
+            field result = montgomery_one();
+
+            for (usz bit = 256; bit-- > 0;) {
+                result = square(result);
+
+                if ((exponent.v[bit / 32] >> (bit % 32)) & 1)
+                    result = multiply(result, base);
+            }
+
+            return result;
+        }
+
+        /// (p + 1) / 4; p is 3 mod 4, so a square root is x^((p+1)/4).
+        field sqrt_exponent() {
+            field exponent = modulus_field();
+
+            u64 carry = 1;
+
+            for (usz index = 0; index < limbs && carry != 0; ++index) {
+                const u64 sum = static_cast<u64>(exponent.v[index]) + carry;
+
+                exponent.v[index] = static_cast<u32>(sum);
+                carry             = sum >> 32;
+            }
+
+            for (usz shift = 0; shift < 2; ++shift) {
+                u32 carry_bit = 0;
+
+                for (usz index = limbs; index-- > 0;) {
+                    const u32 next = exponent.v[index] & 1;
+
+                    exponent.v[index] = (exponent.v[index] >> 1) | (carry_bit << 31);
+                    carry_bit         = next;
+                }
+            }
+
+            return exponent;
+        }
+
         bool affine_on_curve(const field& x, const field& y) {
-            const field x_mont = to_montgomery(x);
             const field y_mont = to_montgomery(y);
 
-            const field left  = square(y_mont);
-            field       right = multiply(square(x_mont), x_mont);
+            return equal_field(square(y_mont), curve_rhs(to_montgomery(x)));
+        }
 
-            right = subtract(right, triple(x_mont));
-            right = add(right, to_montgomery(curve_b_field()));
-
-            for (usz index = 0; index < limbs; ++index) {
-                if (left.v[index] != right.v[index])
-                    return false;
+        bool greater_equal_bytes(const u8* left, const u8* right, usz length) {
+            for (usz index = 0; index < length; ++index) {
+                if (left[index] != right[index])
+                    return left[index] > right[index];
             }
 
             return true;
+        }
+
+        void subtract_bytes(u8* value, const u8* modulus, usz length) {
+            unsigned borrow = 0;
+
+            for (usz index = length; index-- > 0;) {
+                const unsigned difference =
+                    static_cast<unsigned>(value[index]) - modulus[index] - borrow;
+
+                value[index] = static_cast<u8>(difference);
+                borrow       = (difference >> 8) & 1;
+            }
+        }
+
+        /// Bitwise long division of a big-endian integer by a 256-bit modulus.
+        void reduce_bytes(span<const u8> value, const u8 modulus[p256_bytes],
+                          u8 out[p256_bytes]) {
+            u8 remainder[p256_bytes]{};
+
+            for (usz index = 0; index < value.size(); ++index) {
+                for (u8 bit = 0x80; bit != 0; bit >>= 1) {
+                    u8 carry = (value[index] & bit) != 0 ? 1 : 0;
+
+                    for (usz position = p256_bytes; position-- > 0;) {
+                        const u8 next = remainder[position] >> 7;
+
+                        remainder[position] =
+                            static_cast<u8>((remainder[position] << 1) | carry);
+                        carry = next;
+                    }
+
+                    if (carry != 0 || greater_equal_bytes(remainder, modulus, p256_bytes))
+                        subtract_bytes(remainder, modulus, p256_bytes);
+                }
+            }
+
+            for (usz index = 0; index < p256_bytes; ++index) {
+                out[index] = remainder[index];
+            }
         }
     } // namespace
 
@@ -542,5 +654,119 @@ namespace astia::wifi {
         to_bytes(multiply(result.y, multiply(z_inverse2, z_inverse)), out.y);
 
         return true;
+    }
+
+    bool p256_negate(const p256_point& point, p256_point& out) {
+        if (point.infinity) {
+            out = point;
+
+            return true;
+        }
+
+        if (!p256_is_on_curve(point))
+            return false;
+
+        field y;
+
+        if (!from_bytes(span<const u8>(point.y, p256_bytes), y))
+            return false;
+
+        out = point;
+
+        to_bytes_raw(subtract(modulus_field(), y), out.y);
+
+        return true;
+    }
+
+    bool p256_y_from_x(const u8 x[p256_bytes], u8 y[p256_bytes], bool& has_point) {
+        has_point = false;
+
+        field fx;
+
+        if (!from_bytes(span<const u8>(x, p256_bytes), fx))
+            return false;
+
+        const field rhs  = curve_rhs(to_montgomery(fx));
+        const field root = power(rhs, sqrt_exponent());
+
+        if (!equal_field(square(root), rhs))
+            return true;
+
+        has_point = true;
+
+        to_bytes(root, y);
+
+        return true;
+    }
+
+    bool p256_scalar_valid(const u8 scalar[p256_bytes]) {
+        field value;
+
+        if (!from_bytes(span<const u8>(scalar, p256_bytes), value))
+            return false;
+
+        if (is_zero(value))
+            return false;
+
+        field one{};
+
+        one.v[0] = 1;
+
+        if (greater_equal(one, value))
+            return false;
+
+        return !greater_equal(value, field_from_limbs(group_order));
+    }
+
+    void p256_scalar_add(const u8 left[p256_bytes], const u8 right[p256_bytes],
+                         u8 out[p256_bytes]) {
+        u8 order[p256_bytes];
+
+        to_bytes_raw(field_from_limbs(group_order), order);
+
+        u8  sum[p256_bytes];
+        u16 carry = 0;
+
+        for (usz index = p256_bytes; index-- > 0;) {
+            const u16 total = static_cast<u16>(left[index]) + right[index] + carry;
+
+            sum[index] = static_cast<u8>(total);
+            carry      = static_cast<u16>(total >> 8);
+        }
+
+        bool reduce = carry != 0;
+
+        if (!reduce)
+            reduce = greater_equal_bytes(sum, order, p256_bytes);
+
+        if (reduce)
+            subtract_bytes(sum, order, p256_bytes);
+
+        for (usz index = 0; index < p256_bytes; ++index) {
+            out[index] = sum[index];
+        }
+    }
+
+    void p256_reduce_seed(span<const u8> value, u8 seed[p256_bytes]) {
+        u8 prime[p256_bytes];
+        u8 reduced[p256_bytes];
+
+        to_bytes_raw(modulus_field(), prime);
+        prime[p256_bytes - 1] -= 1;
+
+        reduce_bytes(value, prime, reduced);
+
+        unsigned carry = 1;
+
+        for (usz index = p256_bytes; index-- > 0 && carry != 0;) {
+            const unsigned total = reduced[index] + carry;
+
+            reduced[index] = static_cast<u8>(total);
+            carry          = total >> 8;
+        }
+
+        for (usz index = 0; index < p256_bytes; ++index) {
+            seed[index] = reduced[index];
+        }
     }
 } // namespace astia::wifi
