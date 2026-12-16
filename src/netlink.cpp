@@ -29,19 +29,21 @@ namespace wpad {
         // The Astia libc forwards an AF_NETLINK address starting after
         // sa_family, while the kernel decodes an astia_sockaddr_nl whose
         // first field is the family.  Repeating the family makes both sides
-        // agree without a libc change.
-        struct __attribute__((packed)) {
-            unsigned short family;
+        // agree without a libc change.  The bytes are built in an aligned
+        // buffer because the kernel-side struct must not be packed.
+        astia_sockaddr_nl inner{};
 
-            astia_sockaddr_nl inner;
-        } address{};
+        inner.nl_family = AF_NETLINK;
+        inner.nl_groups = groups;
 
-        address.family          = AF_NETLINK;
-        address.inner.nl_family = AF_NETLINK;
-        address.inner.nl_groups = groups;
+        const unsigned short family = AF_NETLINK;
 
-        return bind(_fd, reinterpret_cast<const sockaddr*>(&address), sizeof address) ==
-               0;
+        alignas(astia_sockaddr_nl) unsigned char address[sizeof family + sizeof inner];
+
+        memcpy(address, &family, sizeof family);
+        memcpy(address + sizeof family, &inner, sizeof inner);
+
+        return bind(_fd, reinterpret_cast<const sockaddr*>(address), sizeof address) == 0;
     }
 
     bool netlink::send(astia::u16 type, astia::span<const astia::u8> body) {
