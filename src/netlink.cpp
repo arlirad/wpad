@@ -105,7 +105,7 @@ namespace wpad {
         return error.error;
     }
 
-    int netlink::dump(astia::u16 type, dump_callback callback) {
+    int netlink::dump(astia::u16 type, dump_callback callback, void* context) {
         if (!send(type, astia::span<const astia::u8>()))
             return -1;
 
@@ -132,8 +132,9 @@ namespace wpad {
 
             if (callback != nullptr) {
                 const int result =
-                    callback(header, astia::span<const astia::u8>(buffer + sizeof header,
-                                                                  body_length));
+                    callback(context, header,
+                             astia::span<const astia::u8>(buffer + sizeof header,
+                                                         body_length));
                 if (result < 0)
                     return result;
             }

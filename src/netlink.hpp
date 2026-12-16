@@ -8,7 +8,7 @@ namespace wpad {
     /// Thin client for the Astia netlink socket.
     class netlink {
         public:
-        using dump_callback = int (*)(const astia_nlmsghdr&,
+        using dump_callback = int (*)(void* context, const astia_nlmsghdr&,
                                       astia::span<const astia::u8>);
 
         netlink()                          = default;
@@ -27,7 +27,7 @@ namespace wpad {
         int expect_ack();
 
         /// Send a dump request and feed every row to `callback` until DONE.
-        int dump(astia::u16 type, dump_callback callback);
+        int dump(astia::u16 type, dump_callback callback, void* context = nullptr);
 
         private:
         int _fd = -1;

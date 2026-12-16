@@ -1,0 +1,59 @@
+#include "selection.hpp"
+
+namespace wpad {
+    using astia::usz;
+    namespace {
+        void ssid_text(const astia_wifi_bss& row, char* out, usz capacity) {
+            const usz length = row.ssid_length < capacity - 1 ? row.ssid_length
+                                                             : capacity - 1;
+
+            for (usz index = 0; index < length; ++index) {
+                out[index] = static_cast<char>(row.ssid[index]);
+            }
+
+            out[length] = '\0';
+        }
+    } // namespace
+
+    bool select_network(const config& known,
+                        astia::span<const astia_wifi_bss> rows,
+                        astia::u32 radio, selected_network& out) {
+        bool found = false;
+
+        for (usz index = 0; index < rows.size(); ++index) {
+            const astia_wifi_bss& row = rows[index];
+
+            char                  ssid[config_ssid_max + 1];
+
+            ssid_text(row, ssid, sizeof ssid);
+
+            const known_network* entry = find_network(known, ssid);
+            if (entry == nullptr)
+                continue;
+
+            if (found && row.signal <= out.signal)
+                continue;
+
+            out.index       = radio;
+            out.ssid_length = row.ssid_length;
+            out.signal      = row.signal;
+
+            for (usz byte = 0; byte < sizeof out.ssid; ++byte) {
+                out.ssid[byte] = byte < row.ssid_length ? row.ssid[byte] : 0;
+            }
+
+            usz pass_at = 0;
+
+            while (entry->passphrase[pass_at] != '\0') {
+                out.passphrase[pass_at] = entry->passphrase[pass_at];
+
+                ++pass_at;
+            }
+
+            out.passphrase[pass_at] = '\0';
+            found                  = true;
+        }
+
+        return found;
+    }
+} // namespace wpad

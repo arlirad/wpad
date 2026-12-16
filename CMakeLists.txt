@@ -18,10 +18,12 @@ enable_testing()
 add_test(NAME supplicant_unit COMMAND supplicant_unit)
 
 add_library(wpad_core STATIC
+        src/config.cpp
         src/connect.cpp
         src/daemon.cpp
         src/netlink.cpp
-        src/requests.cpp)
+        src/requests.cpp
+        src/selection.cpp)
 target_link_libraries(wpad_core PUBLIC supplicant)
 target_include_directories(wpad_core PUBLIC src include)
 target_compile_options(wpad_core PRIVATE -Wall -Wextra -Werror -pedantic)
@@ -39,3 +41,8 @@ add_executable(control_unit tests/daemon_test.cpp)
 target_link_libraries(control_unit PRIVATE wpad_core)
 target_compile_options(control_unit PRIVATE -Wall -Wextra -Werror -pedantic)
 add_test(NAME control_unit COMMAND control_unit)
+
+add_executable(config_unit tests/config_test.cpp)
+target_link_libraries(config_unit PRIVATE wpad_core)
+target_compile_options(config_unit PRIVATE -Wall -Wextra -Werror -pedantic)
+add_test(NAME config_unit COMMAND config_unit)
