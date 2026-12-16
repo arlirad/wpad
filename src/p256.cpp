@@ -735,7 +735,6 @@ namespace astia::wifi {
         }
 
         bool reduce = carry != 0;
-
         if (!reduce)
             reduce = greater_equal_bytes(sum, order, p256_bytes);
 
@@ -752,6 +751,7 @@ namespace astia::wifi {
         u8 reduced[p256_bytes];
 
         to_bytes_raw(modulus_field(), prime);
+
         prime[p256_bytes - 1] -= 1;
 
         reduce_bytes(value, prime, reduced);

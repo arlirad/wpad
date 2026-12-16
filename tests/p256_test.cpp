@@ -209,8 +209,9 @@ int main() {
 
     u8 all_ones[p256_bytes];
 
-    for (usz index = 0; index < p256_bytes; ++index)
+    for (usz index = 0; index < p256_bytes; ++index) {
         all_ones[index] = 0xff;
+    }
 
     check(!p256_scalar_valid(all_ones), "2^256-1 is not a valid scalar");
 
@@ -251,8 +252,9 @@ int main() {
     p256_reduce_seed(span<const u8>(prime_minus_two, p256_bytes), seed);
     check(equals(seed, prime_minus_one, p256_bytes), "p-2 reduces to seed p-1");
 
-    for (usz index = 0; index < sizeof wide; ++index)
+    for (usz index = 0; index < sizeof wide; ++index) {
         wide[index] = static_cast<u8>(index);
+    }
 
     u8 expected_seed[p256_bytes];
 

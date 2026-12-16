@@ -137,6 +137,7 @@ int main() {
           "confirmation with the wrong sender id fails");
 
     alice_confirm[0] ^= 1;
+
     check(!bob.verify_confirm(span<const u8>(id_a, sizeof id_a), alice_confirm),
           "tampered confirmation fails");
 
@@ -146,20 +147,25 @@ int main() {
 
     sae_commit tampered = bob.commit();
 
-    for (usz index = 0; index < sae_scalar_bytes; ++index)
+    for (usz index = 0; index < sae_scalar_bytes; ++index) {
         tampered.scalar[index] = order[index];
+    }
+
     check(!dave.finish(tampered), "peer scalar equal to q is rejected");
 
     tampered                  = bob.commit();
     tampered.element.infinity = true;
+
     check(!dave.finish(tampered), "infinite peer element is rejected");
 
     tampered = bob.commit();
     tampered.element.x[0] ^= 1;
+
     check(!dave.finish(tampered), "off-curve peer element is rejected");
 
     sae_exchange unaided;
-    u8           unaided_confirm[sae_hash_bytes];
+
+    u8 unaided_confirm[sae_hash_bytes];
 
     check(!unaided.finish(bob.commit()), "finish before begin fails");
     check(!unaided.confirm(span<const u8>(id_a, sizeof id_a), unaided_confirm),
@@ -178,6 +184,7 @@ int main() {
     p256_point infinite;
 
     infinite.infinity = true;
+
     check(!alice.begin(infinite, alice_private, alice_mask), "infinite PE is rejected");
 
     sae_exchange alice2;

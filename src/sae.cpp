@@ -43,11 +43,13 @@ namespace astia::wifi {
 
                 usz length = kdf_counter_bytes;
 
-                for (usz index = 0; index < label.size(); ++index)
+                for (usz index = 0; index < label.size(); ++index) {
                     input[length++] = label[index];
+                }
 
-                for (usz index = 0; index < key.size(); ++index)
+                for (usz index = 0; index < key.size(); ++index) {
                     input[length++] = key[index];
+                }
 
                 u8 block[sha256_bytes];
 
@@ -56,8 +58,9 @@ namespace astia::wifi {
                 const usz remaining = out_length - written;
                 const usz take      = remaining < sha256_bytes ? remaining : sha256_bytes;
 
-                for (usz index = 0; index < take; ++index)
+                for (usz index = 0; index < take; ++index) {
                     out[written + index] = block[index];
+                }
 
                 written += take;
             }
@@ -114,29 +117,37 @@ namespace astia::wifi {
             u8  input[capacity];
             usz length = 0;
 
-            for (usz index = 0; index < sae_key_bytes; ++index)
+            for (usz index = 0; index < sae_key_bytes; ++index) {
                 input[length++] = kck[index];
+            }
 
-            for (usz index = 0; index < sae_scalar_bytes; ++index)
+            for (usz index = 0; index < sae_scalar_bytes; ++index) {
                 input[length++] = sender.scalar[index];
+            }
 
-            for (usz index = 0; index < sae_scalar_bytes; ++index)
+            for (usz index = 0; index < sae_scalar_bytes; ++index) {
                 input[length++] = receiver.scalar[index];
+            }
 
-            for (usz index = 0; index < p256_bytes; ++index)
+            for (usz index = 0; index < p256_bytes; ++index) {
                 input[length++] = sender.element.x[index];
+            }
 
-            for (usz index = 0; index < p256_bytes; ++index)
+            for (usz index = 0; index < p256_bytes; ++index) {
                 input[length++] = sender.element.y[index];
+            }
 
-            for (usz index = 0; index < p256_bytes; ++index)
+            for (usz index = 0; index < p256_bytes; ++index) {
                 input[length++] = receiver.element.x[index];
+            }
 
-            for (usz index = 0; index < p256_bytes; ++index)
+            for (usz index = 0; index < p256_bytes; ++index) {
                 input[length++] = receiver.element.y[index];
+            }
 
-            for (usz index = 0; index < sender_id.size(); ++index)
+            for (usz index = 0; index < sender_id.size(); ++index) {
                 input[length++] = sender_id[index];
+            }
 
             sha256(span<const u8>(input, length), out);
 
@@ -164,14 +175,17 @@ namespace astia::wifi {
         u8  input[input_capacity];
         usz length = 0;
 
-        for (usz index = 0; index < first.size(); ++index)
+        for (usz index = 0; index < first.size(); ++index) {
             input[length++] = first[index];
+        }
 
-        for (usz index = 0; index < second.size(); ++index)
+        for (usz index = 0; index < second.size(); ++index) {
             input[length++] = second[index];
+        }
 
-        for (usz index = 0; index < password.size(); ++index)
+        for (usz index = 0; index < password.size(); ++index) {
             input[length++] = password[index];
+        }
 
         bool found = false;
         u8   x[p256_bytes]{};
@@ -344,9 +358,10 @@ namespace astia::wifi {
 
         u8 difference = 0;
 
-        for (usz index = 0; index < sae_hash_bytes; ++index)
+        for (usz index = 0; index < sae_hash_bytes; ++index) {
             difference =
                 static_cast<u8>(difference | (computed[index] ^ confirmation[index]));
+        }
 
         return difference == 0;
     }
