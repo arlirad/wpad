@@ -5,6 +5,7 @@ add_library(supplicant STATIC
         src/aes.cpp
         src/eapol.cpp
         src/handshake.cpp
+        src/sha256.cpp
         src/wpa2.cpp)
 target_include_directories(supplicant PUBLIC src include)
 target_compile_features(supplicant PUBLIC cxx_std_20)
@@ -46,3 +47,8 @@ add_executable(config_unit tests/config_test.cpp)
 target_link_libraries(config_unit PRIVATE wpad_core)
 target_compile_options(config_unit PRIVATE -Wall -Wextra -Werror -pedantic)
 add_test(NAME config_unit COMMAND config_unit)
+
+add_executable(sha256_unit tests/sha256_test.cpp)
+target_link_libraries(sha256_unit PRIVATE supplicant)
+target_compile_options(sha256_unit PRIVATE -Wall -Wextra -Werror -pedantic)
+add_test(NAME sha256_unit COMMAND sha256_unit)
