@@ -29,7 +29,9 @@ namespace wpad {
             if (dbus_message_is_method_call(message, interface_name, "Ping")) {
                 DBusMessage* reply = dbus_message_new_method_return(message);
 
-                dbus_message_append_args(reply, DBUS_TYPE_STRING, "pong",
+                const dbus_int32_t pong = 1;
+
+                dbus_message_append_args(reply, DBUS_TYPE_INT32, &pong,
                                          DBUS_TYPE_INVALID);
                 dbus_connection_send(connection, reply, nullptr);
                 dbus_connection_flush(connection);
@@ -145,8 +147,6 @@ namespace wpad {
 
         dbus_error_init(&error);
 
-        printf("wpad: client getting bus\n");
-
         DBusConnection* connection = dbus_bus_get(DBUS_BUS_SYSTEM, &error);
         if (connection == nullptr) {
             printf("wpad: system bus unavailable: %s\n", error.message);
@@ -154,8 +154,6 @@ namespace wpad {
 
             return 1;
         }
-
-        printf("wpad: client building %s\n", method);
 
         DBusMessage* message =
             dbus_message_new_method_call(bus_name, object_path, interface_name, method);
@@ -172,12 +170,8 @@ namespace wpad {
             dbus_message_append_args(message, DBUS_TYPE_UINT32, &bus_index,
                                      DBUS_TYPE_INVALID);
 
-        printf("wpad: client sending\n");
-
         DBusMessage* reply =
             dbus_connection_send_with_reply_and_block(connection, message, 5000, &error);
-
-        printf("wpad: client reply=%d\n", reply != nullptr ? 1 : 0);
 
         dbus_message_unref(message);
 
