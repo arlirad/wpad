@@ -3,10 +3,10 @@
 #include "config.hpp"
 #include "connect.hpp"
 #include "daemon.hpp"
-#include "selection.hpp"
 #include "dbus.hpp"
 #include "netlink.hpp"
 #include "requests.hpp"
+#include "selection.hpp"
 #include "wpa2.hpp"
 
 #include <fcntl.h>
@@ -87,127 +87,124 @@ namespace {
     }
 } // namespace
 
-    struct device_collector {
-        astia::u32 index = 0;
-        bool       found = false;
-    };
+struct device_collector {
+    astia::u32 index = 0;
+    bool       found = false;
+};
 
-    int collect_device(void* context, const astia_nlmsghdr&,
-                       astia::span<const astia::u8> body) {
-        auto& collector = *static_cast<device_collector*>(context);
+int collect_device(void*                        context, const astia_nlmsghdr&,
+                   astia::span<const astia::u8> body) {
+    auto& collector = *static_cast<device_collector*>(context);
 
-        if (collector.found || body.size() < sizeof(astia_wifi_device))
-            return 0;
-
-        astia_wifi_device row{};
-
-        memcpy(&row, body.data(), sizeof row);
-
-        collector.index = row.index;
-        collector.found = true;
-
+    if (collector.found || body.size() < sizeof(astia_wifi_device))
         return 0;
-    }
 
-    struct scan_collector {
-        static constexpr astia::usz capacity = 32;
+    astia_wifi_device row{};
 
-        astia_wifi_bss rows[capacity];
-        astia::usz     count = 0;
-    };
+    memcpy(&row, body.data(), sizeof row);
 
-    int collect_bss(void* context, const astia_nlmsghdr&,
-                    astia::span<const astia::u8> body) {
-        auto& collector = *static_cast<scan_collector*>(context);
+    collector.index = row.index;
+    collector.found = true;
 
-        if (collector.count == scan_collector::capacity ||
-            body.size() < sizeof(astia_wifi_bss))
-            return 0;
+    return 0;
+}
 
-        memcpy(&collector.rows[collector.count], body.data(),
-               sizeof(astia_wifi_bss));
-        ++collector.count;
+struct scan_collector {
+    static constexpr astia::usz capacity = 32;
 
+    astia_wifi_bss rows[capacity];
+    astia::usz     count = 0;
+};
+
+int collect_bss(void* context, const astia_nlmsghdr&, astia::span<const astia::u8> body) {
+    auto& collector = *static_cast<scan_collector*>(context);
+
+    if (collector.count == scan_collector::capacity ||
+        body.size() < sizeof(astia_wifi_bss))
         return 0;
+
+    memcpy(&collector.rows[collector.count], body.data(), sizeof(astia_wifi_bss));
+    ++collector.count;
+
+    return 0;
+}
+
+int read_text_file(const char* path, char* out, astia::usz capacity) {
+    const int fd = open(path, O_RDONLY);
+    if (fd < 0)
+        return -1;
+
+    const long length = read(fd, out, capacity - 1);
+
+    close(fd);
+
+    if (length < 0)
+        return -1;
+
+    out[length] = '\0';
+
+    return static_cast<int>(length);
+}
+
+/// Scan, pick the strongest known network and connect to it.
+int run_auto(wpad::netlink& link, const char* config_path) {
+    char text[1024]{};
+
+    if (read_text_file(config_path, text, sizeof text) < 0) {
+        printf("wpad: cannot read %s\n", config_path);
+
+        return 1;
     }
 
-    int read_text_file(const char* path, char* out, astia::usz capacity) {
-        const int fd = open(path, O_RDONLY);
-        if (fd < 0)
-            return -1;
+    wpad::config known;
 
-        const long length = read(fd, out, capacity - 1);
+    if (!wpad::parse_config(text, known)) {
+        printf("wpad: bad config %s\n", config_path);
 
-        close(fd);
-
-        if (length < 0)
-            return -1;
-
-        out[length] = '\0';
-
-        return static_cast<int>(length);
+        return 1;
     }
 
-    /// Scan, pick the strongest known network and connect to it.
-    int run_auto(wpad::netlink& link, const char* config_path) {
-        char text[1024]{};
+    device_collector devices;
 
-        if (read_text_file(config_path, text, sizeof text) < 0) {
-            printf("wpad: cannot read %s\n", config_path);
+    if (link.dump(ASTIA_NL_WIFI_GET_DEVICES, collect_device, &devices) != 0 ||
+        !devices.found) {
+        printf("wpad: no wifi device\n");
 
-            return 1;
-        }
-
-        wpad::config known;
-
-        if (!wpad::parse_config(text, known)) {
-            printf("wpad: bad config %s\n", config_path);
-
-            return 1;
-        }
-
-        device_collector devices;
-
-        if (link.dump(ASTIA_NL_WIFI_GET_DEVICES, collect_device, &devices) != 0 ||
-            !devices.found) {
-            printf("wpad: no wifi device\n");
-
-            return 1;
-        }
-
-        const astia_wifi_interface interface = wpad::make_interface(devices.index);
-
-        if (!link.send(ASTIA_NL_WIFI_SCAN, body_of(&interface, sizeof interface)))
-            return 1;
-
-        (void) link.expect_ack();
-
-        scan_collector scanned;
-
-        if (link.dump(ASTIA_NL_WIFI_GET_SCAN, collect_bss, &scanned) != 0)
-            return 1;
-
-        wpad::selected_network chosen;
-
-        if (!wpad::select_network(
-                known,
-                astia::span<const astia_wifi_bss>(scanned.rows, scanned.count),
-                devices.index, chosen)) {
-            printf("wpad: no known network in range\n");
-
-            return 1;
-        }
-
-        char ssid[ASTIA_WIFI_SSID_MAX + 1]{};
-
-        for (astia::usz index = 0; index < chosen.ssid_length; ++index) {
-            ssid[index] = static_cast<char>(chosen.ssid[index]);
-        }
-
-        printf("wpad: connecting to %s\n", ssid);
-
-        return wpad::connect_network(link, chosen.index, ssid, chosen.passphrase);
+        return 1;
     }
+
+    const astia_wifi_interface interface = wpad::make_interface(devices.index);
+
+    if (!link.send(ASTIA_NL_WIFI_SCAN, body_of(&interface, sizeof interface)))
+        return 1;
+
+    (void) link.expect_ack();
+
+    scan_collector scanned;
+
+    if (link.dump(ASTIA_NL_WIFI_GET_SCAN, collect_bss, &scanned) != 0)
+        return 1;
+
+    wpad::selected_network chosen;
+
+    if (!wpad::select_network(
+            known, astia::span<const astia_wifi_bss>(scanned.rows, scanned.count),
+            devices.index, chosen)) {
+        printf("wpad: no known network in range\n");
+
+        return 1;
+    }
+
+    char ssid[ASTIA_WIFI_SSID_MAX + 1]{};
+
+    for (astia::usz index = 0; index < chosen.ssid_length; ++index) {
+        ssid[index] = static_cast<char>(chosen.ssid[index]);
+    }
+
+    printf("wpad: connecting to %s\n", ssid);
+
+    return wpad::connect_network(link, chosen.index, ssid, chosen.passphrase);
+}
 
 int main(int argc, char** argv) {
     if (argc < 2) {

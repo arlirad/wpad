@@ -21,9 +21,8 @@ namespace wpad {
 
         void crash_handler(int number, siginfo_t* info, void*) {
             char text[256]{};
-            int  length = snprintf(text, sizeof text, "wpad: signal %d at %p\n",
-                                   number,
-                                   info != nullptr ? info->si_addr : nullptr);
+            int  length = snprintf(text, sizeof text, "wpad: signal %d at %p\n", number,
+                                  info != nullptr ? info->si_addr : nullptr);
 
             (void) write(2, text, static_cast<unsigned>(length));
 
@@ -39,11 +38,9 @@ namespace wpad {
 
             for (const auto& probe : probes) {
                 length = snprintf(
-                    text, sizeof text, "  %s=%p delta=%ld\n", probe.name,
-                    probe.address,
-                    static_cast<long>(
-                        reinterpret_cast<unsigned long>(info->si_addr) -
-                        reinterpret_cast<unsigned long>(probe.address)));
+                    text, sizeof text, "  %s=%p delta=%ld\n", probe.name, probe.address,
+                    static_cast<long>(reinterpret_cast<unsigned long>(info->si_addr) -
+                                      reinterpret_cast<unsigned long>(probe.address)));
 
                 (void) write(2, text, static_cast<unsigned>(length));
             }

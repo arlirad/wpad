@@ -4,8 +4,8 @@ namespace wpad {
     using astia::usz;
     namespace {
         void ssid_text(const astia_wifi_bss& row, char* out, usz capacity) {
-            const usz length = row.ssid_length < capacity - 1 ? row.ssid_length
-                                                             : capacity - 1;
+            const usz length =
+                row.ssid_length < capacity - 1 ? row.ssid_length : capacity - 1;
 
             for (usz index = 0; index < length; ++index) {
                 out[index] = static_cast<char>(row.ssid[index]);
@@ -15,15 +15,14 @@ namespace wpad {
         }
     } // namespace
 
-    bool select_network(const config& known,
-                        astia::span<const astia_wifi_bss> rows,
+    bool select_network(const config& known, astia::span<const astia_wifi_bss> rows,
                         astia::u32 radio, selected_network& out) {
         bool found = false;
 
         for (usz index = 0; index < rows.size(); ++index) {
             const astia_wifi_bss& row = rows[index];
 
-            char                  ssid[config_ssid_max + 1];
+            char ssid[config_ssid_max + 1];
 
             ssid_text(row, ssid, sizeof ssid);
 
@@ -51,7 +50,7 @@ namespace wpad {
             }
 
             out.passphrase[pass_at] = '\0';
-            found                  = true;
+            found                   = true;
         }
 
         return found;

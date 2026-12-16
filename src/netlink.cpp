@@ -131,10 +131,9 @@ namespace wpad {
             const astia::usz body_length = header.length - sizeof header;
 
             if (callback != nullptr) {
-                const int result =
-                    callback(context, header,
-                             astia::span<const astia::u8>(buffer + sizeof header,
-                                                         body_length));
+                const int result = callback(
+                    context, header,
+                    astia::span<const astia::u8>(buffer + sizeof header, body_length));
                 if (result < 0)
                     return result;
             }

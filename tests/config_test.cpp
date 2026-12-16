@@ -21,7 +21,7 @@ namespace {
     astia_wifi_bss bss(const char* ssid, int signal) {
         astia_wifi_bss row{};
 
-        const usz      length = strlen(ssid);
+        const usz length = strlen(ssid);
 
         row.ssid_length = static_cast<astia::u8>(length);
         row.signal      = static_cast<astia::i16>(signal);
@@ -46,21 +46,18 @@ int main() {
     check(parsed.count == 2, "two networks");
     check(wpad::find_network(parsed, "astia-secure") != nullptr, "known ssid");
     check(wpad::find_network(parsed, "missing") == nullptr, "unknown ssid");
-    check(strcmp(wpad::find_network(parsed, "office")->passphrase,
-                 "hunter2hunter2") == 0,
+    check(strcmp(wpad::find_network(parsed, "office")->passphrase, "hunter2hunter2") == 0,
           "passphrase is stored");
 
     check(!wpad::parse_config("bogus line\n", parsed), "unknown verb fails");
-    check(!wpad::parse_config("network only-ssid\n", parsed),
-          "missing passphrase fails");
-    check(!wpad::parse_config("network 0123456789012345678901234567890123 pass\n",
+    check(!wpad::parse_config("network only-ssid\n", parsed), "missing passphrase fails");
+    check(
+        !wpad::parse_config("network 0123456789012345678901234567890123 pass\n", parsed),
+        "too long ssid fails");
+    check(!wpad::parse_config("network a pp\nnetwork b pp\nnetwork c pp\nnetwork d pp\n"
+                              "network e pp\nnetwork f pp\nnetwork g pp\nnetwork h pp\n"
+                              "network i pp\n",
                               parsed),
-          "too long ssid fails");
-    check(!wpad::parse_config(
-              "network a pp\nnetwork b pp\nnetwork c pp\nnetwork d pp\n"
-              "network e pp\nnetwork f pp\nnetwork g pp\nnetwork h pp\n"
-              "network i pp\n",
-              parsed),
           "too many networks fails");
 
     check(wpad::parse_config("network astia-secure secret123\n"
@@ -77,8 +74,8 @@ int main() {
 
     wpad::selected_network selected;
 
-    check(wpad::select_network(parsed, astia::span<const astia_wifi_bss>(rows, 4),
-                               2, selected),
+    check(wpad::select_network(parsed, astia::span<const astia_wifi_bss>(rows, 4), 2,
+                               selected),
           "a known network is selected");
     check(selected.index == 2, "radio index is kept");
     check(selected.signal == -40, "the strongest known BSS wins");
@@ -87,8 +84,7 @@ int main() {
 
     const astia_wifi_bss unknown[] = {bss("other", -30)};
 
-    check(!wpad::select_network(parsed,
-                                astia::span<const astia_wifi_bss>(unknown, 1), 0,
+    check(!wpad::select_network(parsed, astia::span<const astia_wifi_bss>(unknown, 1), 0,
                                 selected),
           "nothing is selected without a known network");
 
