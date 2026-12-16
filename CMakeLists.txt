@@ -5,6 +5,7 @@ add_library(supplicant STATIC
         src/aes.cpp
         src/eapol.cpp
         src/handshake.cpp
+        src/p256.cpp
         src/sha256.cpp
         src/wpa2.cpp)
 target_include_directories(supplicant PUBLIC src include)
@@ -52,3 +53,8 @@ add_executable(sha256_unit tests/sha256_test.cpp)
 target_link_libraries(sha256_unit PRIVATE supplicant)
 target_compile_options(sha256_unit PRIVATE -Wall -Wextra -Werror -pedantic)
 add_test(NAME sha256_unit COMMAND sha256_unit)
+
+add_executable(p256_unit tests/p256_test.cpp)
+target_link_libraries(p256_unit PRIVATE supplicant)
+target_compile_options(p256_unit PRIVATE -Wall -Wextra -Werror -pedantic)
+add_test(NAME p256_unit COMMAND p256_unit)
