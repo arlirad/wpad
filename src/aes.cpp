@@ -246,6 +246,62 @@ namespace astia::wifi {
         }
     }
 
+    usz aes_wrap(const u8 kek[aes_key_bytes], span<const u8> plain, u8* out,
+                 usz capacity) {
+        if (plain.size() < 16 || plain.size() % 8 != 0 || plain.size() > 64 * 8)
+            return 0;
+
+        const usz blocks  = plain.size() / 8;
+        const usz wrapped = plain.size() + 8;
+
+        if (wrapped > capacity)
+            return 0;
+
+        u8 a[8] = {0xa6, 0xa6, 0xa6, 0xa6, 0xa6, 0xa6, 0xa6, 0xa6};
+
+        u8 r[64 * 8];
+
+        for (usz index = 0; index < plain.size(); ++index) {
+            r[index] = plain[index];
+        }
+
+        for (usz round = 0; round < 6; ++round) {
+            for (usz block = 1; block <= blocks; ++block) {
+                u8 input[16];
+                u8 output[16];
+
+                for (usz index = 0; index < 8; ++index) {
+                    input[index]     = a[index];
+                    input[8 + index] = r[(block - 1) * 8 + index];
+                }
+
+                aes_encrypt(kek, input, output);
+
+                const u32 t = static_cast<u32>(blocks * round + block);
+
+                for (usz index = 0; index < 8; ++index) {
+                    a[index]                   = output[index];
+                    r[(block - 1) * 8 + index] = output[8 + index];
+                }
+
+                a[7] ^= static_cast<u8>(t);
+                a[6] ^= static_cast<u8>(t >> 8);
+                a[5] ^= static_cast<u8>(t >> 16);
+                a[4] ^= static_cast<u8>(t >> 24);
+            }
+        }
+
+        for (usz index = 0; index < 8; ++index) {
+            out[index] = a[index];
+        }
+
+        for (usz index = 0; index < plain.size(); ++index) {
+            out[8 + index] = r[index];
+        }
+
+        return wrapped;
+    }
+
     usz aes_unwrap(const u8 kek[aes_key_bytes], span<const u8> wrapped, u8* out,
                    usz capacity) {
         if (wrapped.size() < 16 || wrapped.size() % 8 != 0)

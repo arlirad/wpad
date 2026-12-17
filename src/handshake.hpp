@@ -58,4 +58,41 @@ namespace astia::wifi {
         usz            _gtk_length = 0;
         handshake_step _step       = handshake_step::idle;
     };
+
+    enum class handshake_ap_step : u8 {
+        idle,
+        message_1_sent,
+        message_3_sent,
+        complete,
+        failed,
+    };
+
+    /// Authenticator side of the WPA2-PSK four-way handshake.
+    class handshake_ap {
+        public:
+        /// `anonce` is our fresh random nonce, `gtk` the group key to deliver.
+        void begin(const u8 pmk[32], span<const u8> sta, span<const u8> bssid,
+                   const u8 anonce[snonce_bytes], span<const u8> gtk);
+
+        /// Build message 1 (ANonce).
+        usz message_1(u8* reply, usz capacity);
+
+        /// Process message 2 (writes message 3) or message 4 (completes).
+        usz receive(span<const u8> frame, u8* reply, usz capacity);
+
+        handshake_ap_step step() const {
+            return _step;
+        }
+
+        private:
+        u8                _pmk[32]{};
+        u8                _sta[6]{};
+        u8                _bssid[6]{};
+        u8                _anonce[snonce_bytes]{};
+        u8                _ptk[48]{};
+        u8                _gtk[gtk_max_bytes]{};
+        usz               _gtk_length = 0;
+        u8                _replay[8]{};
+        handshake_ap_step _step = handshake_ap_step::idle;
+    };
 } // namespace astia::wifi

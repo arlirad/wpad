@@ -164,6 +164,23 @@ namespace {
               "RFC 3394 unwrap vector");
     }
 
+    void test_wrap() {
+        u8 kek[aes_key_bytes];
+        u8 plain[16];
+        u8 wrapped[24];
+
+        parse_hex("000102030405060708090a0b0c0d0e0f", kek, sizeof kek);
+        parse_hex("00112233445566778899aabbccddeeff", plain, sizeof plain);
+
+        const usz length =
+            aes_wrap(kek, span<const u8>(plain, sizeof plain), wrapped, sizeof wrapped);
+
+        check(length == 24, "RFC 3394 wrap length");
+        check(equals_hex(wrapped, sizeof wrapped,
+                         "1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5"),
+              "RFC 3394 wrap vector");
+    }
+
     void test_eapol() {
         u8 kck[eapol_mic_bytes];
 
@@ -250,6 +267,66 @@ namespace {
 
         check(!all_zero, "random bytes are not all zero");
         check(!same, "two draws differ");
+    }
+
+    void test_handshake_ap() {
+        u8 pmk[pmk_bytes];
+
+        (void) derive_pmk(bytes("password", 8), bytes("IEEE", 4), pmk);
+
+        u8 sta[6]   = {0x02, 0x00, 0x00, 0x00, 0x00, 0x01};
+        u8 bssid[6] = {0x02, 0x00, 0x00, 0x00, 0x00, 0x02};
+        u8 snonce[32];
+        u8 anonce[32];
+        u8 gtk[16];
+
+        for (usz index = 0; index < 32; ++index) {
+            snonce[index] = static_cast<u8>(index);
+            anonce[index] = static_cast<u8>(0xa0 + index);
+        }
+
+        for (usz index = 0; index < sizeof gtk; ++index) {
+            gtk[index] = static_cast<u8>(0x40 + index);
+        }
+
+        handshake supplicant;
+
+        supplicant.begin(pmk, span<const u8>(sta, 6), span<const u8>(bssid, 6), snonce);
+
+        handshake_ap authenticator;
+
+        authenticator.begin(pmk, span<const u8>(sta, 6), span<const u8>(bssid, 6), anonce,
+                            span<const u8>(gtk, sizeof gtk));
+
+        u8 frame[160];
+        u8 reply[160];
+
+        usz length = authenticator.message_1(frame, sizeof frame);
+
+        check(length != 0, "message 1 is produced");
+
+        length = supplicant.receive(span<const u8>(frame, length), reply, sizeof reply);
+
+        check(length != 0, "message 2 is produced");
+
+        length =
+            authenticator.receive(span<const u8>(reply, length), frame, sizeof frame);
+
+        check(length != 0, "message 3 is produced");
+
+        length = supplicant.receive(span<const u8>(frame, length), reply, sizeof reply);
+
+        check(length != 0, "message 4 is produced");
+        check(supplicant.step() == handshake_step::complete, "supplicant completes");
+        check(supplicant.gtk().size() == sizeof gtk && supplicant.gtk()[0] == gtk[0] &&
+                  supplicant.gtk()[15] == gtk[15],
+              "supplicant got the GTK");
+
+        check(authenticator.receive(span<const u8>(reply, length), frame, sizeof frame) ==
+                  0,
+              "message 4 has no reply");
+        check(authenticator.step() == handshake_ap_step::complete,
+              "authenticator completes");
     }
 
     void test_handshake() {
@@ -448,9 +525,11 @@ int main() {
     test_ptk();
     test_aes();
     test_unwrap();
+    test_wrap();
     test_eapol();
     test_random();
     test_handshake();
+    test_handshake_ap();
 
     if (failures != 0) {
         printf("%d failure(s)\n", failures);
