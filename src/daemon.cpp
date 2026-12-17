@@ -4,6 +4,7 @@
 
 #include "connect.hpp"
 #include "netlink.hpp"
+#include "requests.hpp"
 #include <sys/socket.h>
 #include <sys/un.h>
 
@@ -56,8 +57,16 @@ namespace wpad {
             return true;
         }
 
+        /// What the daemon knows about the last connection.
+        struct daemon_state {
+            bool       connected = false;
+            astia::u32 index     = 0;
+            char       ssid[33]{};
+        };
+
         /// Fill `reply` for one control line.  Returns true to stop serving.
-        bool handle_control(const char* line, char* reply, astia::usz capacity) {
+        bool handle_control(const char* line, char* reply, astia::usz capacity,
+                            daemon_state& state) {
             const control_command command = parse_control(line);
 
             switch (command.kind) {
@@ -74,14 +83,60 @@ namespace wpad {
 
                 int status = 1;
 
-                if (link.open())
+                for (astia::u32 attempt = 0; attempt < 3; ++attempt) {
+                    if (!link.open())
+                        break;
+
                     status = connect_network(link, command.index, command.ssid,
                                              command.passphrase);
+                    if (status == 0)
+                        break;
+
+                    usleep(reconnect_delay_ms(attempt) * 1000);
+                }
+
+                if (status == 0) {
+                    state.connected = true;
+                    state.index     = command.index;
+
+                    snprintf(state.ssid, sizeof state.ssid, "%s", command.ssid);
+                }
 
                 snprintf(reply, capacity, "rc=%d\n", status);
 
                 return false;
             }
+            case control_kind::disconnect: {
+                netlink link;
+
+                int status = 1;
+
+                if (link.open()) {
+                    const astia_wifi_interface request = make_interface(command.index);
+
+                    status = link.send(ASTIA_NL_WIFI_DISCONNECT,
+                                       astia::span<const astia::u8>(
+                                           reinterpret_cast<const astia::u8*>(&request),
+                                           sizeof request))
+                                 ? 0
+                                 : 1;
+                }
+
+                state = {};
+
+                snprintf(reply, capacity, "rc=%d\n", status);
+
+                return false;
+            }
+            case control_kind::status:
+                if (state.connected)
+                    snprintf(reply, capacity, "connected %u %s\n",
+                             static_cast<unsigned>(state.index), state.ssid);
+
+                else
+                    snprintf(reply, capacity, "disconnected\n");
+
+                return false;
             case control_kind::invalid:
                 break;
             }
@@ -100,7 +155,7 @@ namespace wpad {
 
         const char* cursor = line;
 
-        char verb[8]{};
+        char verb[16]{};
 
         if (!take(cursor, verb, sizeof verb))
             return result;
@@ -113,6 +168,31 @@ namespace wpad {
 
         if (strcmp(verb, "quit") == 0) {
             result.kind = control_kind::quit;
+
+            return result;
+        }
+
+        if (strcmp(verb, "status") == 0) {
+            result.kind = control_kind::status;
+
+            return result;
+        }
+
+        if (strcmp(verb, "disconnect") == 0) {
+            char index_text[12]{};
+
+            if (!take(cursor, index_text, sizeof index_text))
+                return result;
+
+            char* end = nullptr;
+
+            const unsigned long index = strtoul(index_text, &end, 10);
+
+            if (end == index_text || *end != '\0')
+                return result;
+
+            result.index = static_cast<astia::u32>(index);
+            result.kind  = control_kind::disconnect;
 
             return result;
         }
@@ -177,7 +257,9 @@ namespace wpad {
 
             char reply[64]{};
 
-            const bool stop = handle_control(line, reply, sizeof reply);
+            daemon_state state;
+
+            const bool stop = handle_control(line, reply, sizeof reply, state);
 
             (void) sendto(fd, reply, strlen(reply), 0,
                           reinterpret_cast<const sockaddr*>(&client), client_length);
@@ -190,6 +272,12 @@ namespace wpad {
         (void) unlink(path);
 
         return 0;
+    }
+
+    astia::u32 reconnect_delay_ms(astia::u32 attempt) {
+        const astia::u32 delay = 100u << (attempt < 5 ? attempt : 5);
+
+        return delay < 2000 ? delay : 2000;
     }
 
     int control(const char* path, const char* line) {

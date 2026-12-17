@@ -10,6 +10,8 @@ namespace wpad {
         ping,
         quit,
         connect,
+        disconnect,
+        status,
     };
 
     /// One decoded control line.
@@ -20,8 +22,12 @@ namespace wpad {
         char         passphrase[65]{};
     };
 
-    /// Parse "ping", "quit" or "connect <ifindex> <ssid> <passphrase>".
+    /// Parse "ping", "quit", "status", "disconnect <ifindex>" or
+    /// "connect <ifindex> <ssid> <passphrase>".
     control_command parse_control(const char* line);
+
+    /// Backoff before retrying a connection, in milliseconds.
+    astia::u32 reconnect_delay_ms(astia::u32 attempt);
 
     /// Serve control connections on the unix socket at `path` until a
     /// "quit" request arrives.

@@ -28,6 +28,21 @@ int main() {
     check(strcmp(connect.ssid, "astia-secure") == 0, "ssid parses");
     check(strcmp(connect.passphrase, "secret123") == 0, "passphrase parses");
 
+    check(parse_control("status").kind == control_kind::status, "status parses");
+
+    const control_command disconnect = parse_control("disconnect 7");
+
+    check(disconnect.kind == control_kind::disconnect, "disconnect parses");
+    check(disconnect.index == 7, "disconnect index parses");
+    check(parse_control("disconnect").kind == control_kind::invalid,
+          "disconnect without index is invalid");
+
+    check(reconnect_delay_ms(0) == 100, "first retry waits 100 ms");
+    check(reconnect_delay_ms(3) == 800, "retry backoff doubles");
+    check(reconnect_delay_ms(4) == 1600, "retry backoff keeps doubling under the cap");
+    check(reconnect_delay_ms(5) == 2000, "retry backoff hits the cap");
+    check(reconnect_delay_ms(9) == 2000, "retry backoff is capped");
+
     check(parse_control("").kind == control_kind::invalid, "empty is invalid");
     check(parse_control(nullptr).kind == control_kind::invalid, "null is invalid");
     check(parse_control("bogus").kind == control_kind::invalid,
