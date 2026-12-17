@@ -92,11 +92,7 @@ namespace wpad {
                 pmk))
             return 2;
 
-        struct session {
-            bool                      used = false;
-            astia::u8                 address[6]{};
-            astia::wifi::handshake_ap authenticator;
-        } sessions[4];
+        ap_sessions sessions;
 
         while (true) {
             astia::u8      buffer[1024];
@@ -118,16 +114,7 @@ namespace wpad {
 
                 printf("wpad: AP station associated\n");
 
-                session* slot = nullptr;
-
-                for (session& candidate : sessions) {
-                    if (!candidate.used) {
-                        slot = &candidate;
-
-                        break;
-                    }
-                }
-
+                ap_sessions::session* slot = sessions.acquire(event.address);
                 if (slot == nullptr)
                     continue;
 
@@ -137,10 +124,6 @@ namespace wpad {
                 if (!random_bytes(astia::span<astia::u8>(anonce, sizeof anonce)) ||
                     !random_bytes(astia::span<astia::u8>(gtk, sizeof gtk)))
                     return 1;
-
-                slot->used = true;
-
-                memcpy(slot->address, event.address, 6);
 
                 slot->authenticator.begin(
                     pmk, astia::span<const astia::u8>(event.address, 6),
@@ -164,35 +147,78 @@ namespace wpad {
                 if (message.length > ASTIA_WIFI_EAPOL_MAX)
                     continue;
 
-                for (session& slot : sessions) {
-                    if (!slot.used || !same_address(slot.address, message.address))
-                        continue;
-
+                ap_sessions::session* slot = sessions.find(message.address);
+                if (slot != nullptr) {
                     astia::u8 frame[160];
 
-                    const astia::usz length = slot.authenticator.receive(
+                    const astia::usz length = slot->authenticator.receive(
                         astia::span<const astia::u8>(message.frame, message.length),
                         frame, sizeof frame);
 
                     if (length != 0)
-                        (void) send_ap_eapol(link, index, slot.address, frame, length);
+                        (void) send_ap_eapol(link, index, slot->address, frame, length);
 
-                    if (slot.authenticator.step() ==
+                    if (slot->authenticator.step() ==
                         astia::wifi::handshake_ap_step::complete) {
                         printf("wpad: AP handshake complete\n");
-
-                        slot.used = false;
+                        (void) sessions.release(slot->address);
                     }
-                    else if (slot.authenticator.step() ==
+                    else if (slot->authenticator.step() ==
                              astia::wifi::handshake_ap_step::failed) {
                         printf("wpad: AP handshake failed\n");
-
-                        slot.used = false;
+                        (void) sessions.release(slot->address);
                     }
-
-                    break;
                 }
             }
         }
+    }
+
+    ap_sessions::session* ap_sessions::acquire(const astia::u8 address[6]) {
+        if (session* existing = find(address); existing != nullptr)
+            return existing;
+
+        for (session& candidate : _sessions) {
+            if (candidate.used)
+                continue;
+
+            candidate.used = true;
+
+            for (astia::usz byte = 0; byte < 6; ++byte) {
+                candidate.address[byte] = address[byte];
+            }
+
+            return &candidate;
+        }
+
+        return nullptr;
+    }
+
+    ap_sessions::session* ap_sessions::find(const astia::u8 address[6]) {
+        for (session& candidate : _sessions) {
+            if (candidate.used && same_address(candidate.address, address))
+                return &candidate;
+        }
+
+        return nullptr;
+    }
+
+    bool ap_sessions::release(const astia::u8 address[6]) {
+        session* entry = find(address);
+        if (entry == nullptr)
+            return false;
+
+        entry->used = false;
+
+        return true;
+    }
+
+    astia::usz ap_sessions::used() const {
+        astia::usz count = 0;
+
+        for (const session& entry : _sessions) {
+            count += entry.used ? 1 : 0;
+        }
+
+        return count;
     }
 } // namespace wpad
