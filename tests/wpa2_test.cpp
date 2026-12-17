@@ -274,6 +274,18 @@ namespace {
         check(reply_length != 0, "message 2 is produced");
         check(supplicant.step() == handshake_step::message_2_ready, "state is message 2");
 
+        // The AP may retransmit message 1; the supplicant answers again.
+        {
+            u8 again[160];
+
+            const usz again_length = supplicant.receive(
+                span<const u8>(frame, frame_length), again, sizeof again);
+
+            check(again_length != 0, "a retransmitted message 1 is answered");
+            check(supplicant.step() == handshake_step::message_2_ready,
+                  "state stays at message 2 after the retransmission");
+        }
+
         eapol_key message2;
 
         check(parse_eapol_key(span<const u8>(reply, reply_length), message2),
@@ -365,6 +377,36 @@ namespace {
                   "stale message 3 is refused");
             check(replay.step() == handshake_step::failed,
                   "stale message 3 fails the handshake");
+        }
+
+        // A message 3 with a corrupted MIC fails the handshake.
+        {
+            handshake corrupted;
+
+            corrupted.begin(pmk, span<const u8>(sta, 6), span<const u8>(bssid, 6),
+                            snonce);
+
+            u8 first_frame[160];
+
+            const usz first_length = build_eapol_key(message1, span<const u8>(),
+                                                     first_frame, sizeof first_frame);
+
+            (void) corrupted.receive(span<const u8>(first_frame, first_length), reply,
+                                     sizeof reply);
+
+            u8 broken[160];
+
+            for (usz index = 0; index < message3_length; ++index) {
+                broken[index] = frame[index];
+            }
+
+            broken[eapol_mic_offset] ^= 0x80;
+
+            check(corrupted.receive(span<const u8>(broken, message3_length), reply,
+                                    sizeof reply) == 0,
+                  "corrupted message 3 is refused");
+            check(corrupted.step() == handshake_step::failed,
+                  "corrupted message 3 MIC fails the handshake");
         }
 
         check(final_length != 0, "message 4 is produced");
