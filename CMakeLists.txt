@@ -6,6 +6,7 @@ add_library(supplicant STATIC
         src/eapol.cpp
         src/handshake.cpp
         src/p256.cpp
+        src/random.cpp
         src/sae.cpp
         src/sha256.cpp
         src/wpa2.cpp)

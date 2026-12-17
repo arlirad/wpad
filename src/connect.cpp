@@ -3,6 +3,7 @@
 #include <astia/api/wifi.h>
 
 #include "handshake.hpp"
+#include "random.hpp"
 #include "requests.hpp"
 #include "wpa2.hpp"
 
@@ -81,9 +82,10 @@ namespace wpad {
         const astia::u8 bssid[6] = {0x02, 0, 0, 0, 0, 0x02};
         astia::u8       snonce[astia::wifi::snonce_bytes];
 
-        // TODO: a real random nonce once the ABI exposes entropy.
-        for (astia::usz i = 0; i < sizeof snonce; ++i) {
-            snonce[i] = static_cast<astia::u8>(i * 7 + 3);
+        if (!random_bytes(astia::span<astia::u8>(snonce, sizeof snonce))) {
+            printf("wpad: nonce failed\n");
+
+            return 1;
         }
 
         supplicant.begin(pmk, astia::span<const astia::u8>(sta, 6),

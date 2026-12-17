@@ -1,6 +1,7 @@
 #include "aes.hpp"
 #include "eapol.hpp"
 #include "handshake.hpp"
+#include "random.hpp"
 #include "wpa2.hpp"
 
 #include <stdio.h>
@@ -228,6 +229,29 @@ namespace {
         check(differs, "mic depends on the frame");
     }
 
+    void test_random() {
+        u8 first[16]{};
+        u8 second[16]{};
+
+        check(wpad::random_bytes(span<u8>(first, sizeof first)), "random bytes fill");
+        check(wpad::random_bytes(span<u8>(second, sizeof second)),
+              "random bytes fill again");
+
+        bool all_zero = true;
+        bool same     = true;
+
+        for (usz index = 0; index < sizeof first; ++index) {
+            if (first[index] != 0)
+                all_zero = false;
+
+            if (first[index] != second[index])
+                same = false;
+        }
+
+        check(!all_zero, "random bytes are not all zero");
+        check(!same, "two draws differ");
+    }
+
     void test_handshake() {
         u8 pmk[pmk_bytes];
 
@@ -425,6 +449,7 @@ int main() {
     test_aes();
     test_unwrap();
     test_eapol();
+    test_random();
     test_handshake();
 
     if (failures != 0) {
