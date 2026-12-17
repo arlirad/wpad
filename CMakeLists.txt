@@ -22,6 +22,7 @@ enable_testing()
 add_test(NAME supplicant_unit COMMAND supplicant_unit)
 
 add_library(wpad_core STATIC
+        src/ap.cpp
         src/config.cpp
         src/connect.cpp
         src/daemon.cpp

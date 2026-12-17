@@ -1,5 +1,6 @@
 #include <astia/api/wifi.h>
 
+#include "ap.hpp"
 #include "config.hpp"
 #include "connect.hpp"
 #include "daemon.hpp"
@@ -83,6 +84,7 @@ namespace {
                "       wpad results\n"
                "       wpad connect <ifindex> <ssid> [passphrase]\n"
                "       wpad ap <ifindex> <ssid> [passphrase] [channel]\n"
+               "       wpad ap-serve <ifindex> <ssid> [passphrase] [channel]\n"
                "       wpad disconnect <ifindex>\n"
                "       wpad handshake <ifindex> <ssid> <passphrase>\n");
     }
@@ -362,6 +364,18 @@ int main(int argc, char** argv) {
         }
     }
 #endif
+
+    if (strcmp(command, "ap-serve") == 0 && argc >= 4) {
+        astia::u32 index = 0;
+
+        if (!parse_index(argv[2], index))
+            return 2;
+
+        const astia::u16 channel =
+            argc >= 6 ? static_cast<astia::u16>(strtoul(argv[5], nullptr, 10)) : 6;
+
+        return wpad::serve_ap(index, argv[3], argc >= 5 ? argv[4] : nullptr, channel);
+    }
 
     if (strcmp(command, "serve") == 0)
         return wpad::serve(argc >= 3 ? argv[2] : wpad::control_path);
