@@ -30,6 +30,14 @@ namespace wpad {
             if (entry == nullptr)
                 continue;
 
+            // A keyed network must not be matched to an open BSS (and an open
+            // network is not matched to a keyed one): astia_wifi_bss::cipher
+            // is zero for open BSSes.
+            const bool network_needs_key = entry->passphrase[0] != '\0';
+
+            if (network_needs_key != (row.cipher != 0))
+                continue;
+
             if (found && row.signal <= out.signal)
                 continue;
 
