@@ -2,7 +2,10 @@ PS1='ASTIA_READY> '
 if [ ! -e /tmp/e2e.done ]; then
     touch /tmp/e2e.done
     echo "E2E: start"
-    /bin/wpad handshake 0 astia-secure secret123
+    /bin/wpad ap-serve 0 astia-ap secret123 &
+    n=0
+    while [ $n -lt 400000 ]; do n=$((n+1)); done
+    /bin/wpad handshake 0 astia-ap secret123
     echo "E2E: rc=$?"
     echo "E2E: done"
 fi
