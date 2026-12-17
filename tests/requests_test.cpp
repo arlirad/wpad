@@ -44,6 +44,8 @@ int main() {
               "01234567890123456789012345678901234567890123456789012345678901234",
               connect),
           "too long passphrase is rejected");
+    check(!wpad::make_connect(0, "", nullptr, connect), "empty ssid is rejected");
+    check(!wpad::make_connect(0, nullptr, nullptr, connect), "null ssid is rejected");
 
     if (failures != 0) {
         printf("%d failure(s)\n", failures);

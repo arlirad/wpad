@@ -39,6 +39,8 @@ int main() {
 
     check(reconnect_delay_ms(0) == 100, "first retry waits 100 ms");
     check(reconnect_delay_ms(3) == 800, "retry backoff doubles");
+    check(reconnect_delay_ms(4) == 1600, "retry backoff keeps doubling under the cap");
+    check(reconnect_delay_ms(5) == 2000, "retry backoff hits the cap");
     check(reconnect_delay_ms(9) == 2000, "retry backoff is capped");
 
     check(parse_control("").kind == control_kind::invalid, "empty is invalid");
