@@ -18,12 +18,25 @@ namespace wpad {
                                                 length);
         }
 
-        bool send_ap_eapol(netlink& link, astia::u32 index, const astia::u8* frame,
-                           astia::usz length) {
-            astia_wifi_eapol message{};
+        bool same_address(const astia::u8* left, const astia::u8* right) {
+            for (astia::usz byte = 0; byte < 6; ++byte) {
+                if (left[byte] != right[byte])
+                    return false;
+            }
+
+            return true;
+        }
+
+        bool send_ap_eapol(netlink& link, astia::u32 index, const astia::u8* address,
+                           const astia::u8* frame, astia::usz length) {
+            astia_wifi_ap_eapol message{};
 
             message.index  = index;
             message.length = static_cast<astia::u16>(length);
+
+            for (astia::usz byte = 0; byte < 6; ++byte) {
+                message.address[byte] = address[byte];
+            }
 
             for (astia::usz byte = 0; byte < length && byte < ASTIA_WIFI_EAPOL_MAX;
                  ++byte) {
@@ -79,11 +92,11 @@ namespace wpad {
                 pmk))
             return 2;
 
-        // One authenticator for the most recent station; the AP EAPOL event
-        // carries no station address yet.
-        astia::wifi::handshake_ap authenticator;
-
-        bool active = false;
+        struct session {
+            bool                      used = false;
+            astia::u8                 address[6]{};
+            astia::wifi::handshake_ap authenticator;
+        } sessions[4];
 
         while (true) {
             astia::u8      buffer[1024];
@@ -103,6 +116,21 @@ namespace wpad {
                 if ((event.flags & 1) == 0)
                     continue;
 
+                printf("wpad: AP station associated\n");
+
+                session* slot = nullptr;
+
+                for (session& candidate : sessions) {
+                    if (!candidate.used) {
+                        slot = &candidate;
+
+                        break;
+                    }
+                }
+
+                if (slot == nullptr)
+                    continue;
+
                 astia::u8 anonce[32];
                 astia::u8 gtk[16];
 
@@ -110,46 +138,59 @@ namespace wpad {
                     !random_bytes(astia::span<astia::u8>(gtk, sizeof gtk)))
                     return 1;
 
-                authenticator.begin(pmk, astia::span<const astia::u8>(event.address, 6),
-                                    astia::span<const astia::u8>(event.bssid, 6), anonce,
-                                    astia::span<const astia::u8>(gtk, sizeof gtk));
+                slot->used = true;
 
-                active = true;
+                memcpy(slot->address, event.address, 6);
+
+                slot->authenticator.begin(
+                    pmk, astia::span<const astia::u8>(event.address, 6),
+                    astia::span<const astia::u8>(event.bssid, 6), anonce,
+                    astia::span<const astia::u8>(gtk, sizeof gtk));
 
                 astia::u8 frame[160];
 
-                const astia::usz length = authenticator.message_1(frame, sizeof frame);
+                const astia::usz length =
+                    slot->authenticator.message_1(frame, sizeof frame);
 
                 if (length != 0)
-                    (void) send_ap_eapol(link, index, frame, length);
+                    (void) send_ap_eapol(link, index, slot->address, frame, length);
             }
             else if (header.type == ASTIA_NL_WIFI_AP_EAPOL &&
-                     body_length >= sizeof(astia_wifi_eapol) && active) {
-                astia_wifi_eapol message{};
+                     body_length >= sizeof(astia_wifi_ap_eapol)) {
+                astia_wifi_ap_eapol message{};
 
                 memcpy(&message, buffer + sizeof header, sizeof message);
 
                 if (message.length > ASTIA_WIFI_EAPOL_MAX)
                     continue;
 
-                astia::u8 frame[160];
+                for (session& slot : sessions) {
+                    if (!slot.used || !same_address(slot.address, message.address))
+                        continue;
 
-                const astia::usz length = authenticator.receive(
-                    astia::span<const astia::u8>(message.frame, message.length), frame,
-                    sizeof frame);
+                    astia::u8 frame[160];
 
-                if (length != 0)
-                    (void) send_ap_eapol(link, index, frame, length);
+                    const astia::usz length = slot.authenticator.receive(
+                        astia::span<const astia::u8>(message.frame, message.length),
+                        frame, sizeof frame);
 
-                if (authenticator.step() == astia::wifi::handshake_ap_step::complete) {
-                    printf("wpad: AP handshake complete\n");
+                    if (length != 0)
+                        (void) send_ap_eapol(link, index, slot.address, frame, length);
 
-                    active = false;
-                }
-                else if (authenticator.step() == astia::wifi::handshake_ap_step::failed) {
-                    printf("wpad: AP handshake failed\n");
+                    if (slot.authenticator.step() ==
+                        astia::wifi::handshake_ap_step::complete) {
+                        printf("wpad: AP handshake complete\n");
 
-                    active = false;
+                        slot.used = false;
+                    }
+                    else if (slot.authenticator.step() ==
+                             astia::wifi::handshake_ap_step::failed) {
+                        printf("wpad: AP handshake failed\n");
+
+                        slot.used = false;
+                    }
+
+                    break;
                 }
             }
         }
