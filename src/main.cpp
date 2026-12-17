@@ -82,6 +82,7 @@ namespace {
                "       wpad scan <ifindex>\n"
                "       wpad results\n"
                "       wpad connect <ifindex> <ssid> [passphrase]\n"
+               "       wpad ap <ifindex> <ssid> [passphrase] [channel]\n"
                "       wpad disconnect <ifindex>\n"
                "       wpad handshake <ifindex> <ssid> <passphrase>\n");
     }
@@ -276,6 +277,33 @@ int main(int argc, char** argv) {
 
         if (!link.send(ASTIA_NL_WIFI_CONNECT, body_of(&request, sizeof request))) {
             printf("wpad: connect send failed\n");
+
+            return 1;
+        }
+
+        return link.expect_ack() == 0 ? 0 : 1;
+    }
+
+    if (strcmp(command, "ap") == 0 && argc >= 4) {
+        astia::u32 index = 0;
+
+        if (!parse_index(argv[2], index))
+            return 2;
+
+        const astia::u16 channel =
+            argc >= 6 ? static_cast<astia::u16>(strtoul(argv[5], nullptr, 10)) : 6;
+
+        astia_wifi_ap request{};
+
+        if (!wpad::make_ap(index, argv[3], argc >= 5 ? argv[4] : nullptr, channel,
+                           request)) {
+            printf("wpad: invalid ssid or passphrase\n");
+
+            return 2;
+        }
+
+        if (!link.send(ASTIA_NL_WIFI_START_AP, body_of(&request, sizeof request))) {
+            printf("wpad: start ap send failed\n");
 
             return 1;
         }
