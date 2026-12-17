@@ -45,4 +45,21 @@ namespace wpad {
 
         return out.ssid_length != 0;
     }
+
+    bool make_ap(astia::u32 index, const char* ssid, const char* passphrase,
+                 astia::u16 channel, astia_wifi_ap& out) {
+        out = {};
+
+        out.index   = index;
+        out.channel = channel;
+
+        if (!copy_text(ssid, out.ssid, ASTIA_WIFI_SSID_MAX, out.ssid_length))
+            return false;
+
+        if (!copy_text(passphrase, out.passphrase, ASTIA_WIFI_PASSPHRASE_MAX,
+                       out.passphrase_length))
+            return false;
+
+        return out.ssid_length != 0 && channel != 0;
+    }
 } // namespace wpad
