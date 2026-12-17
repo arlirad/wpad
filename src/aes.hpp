@@ -17,4 +17,8 @@ namespace astia::wifi {
     /// 8 bytes plus 8).  Returns the unwrapped length, or 0 on failure.
     usz aes_unwrap(const u8 kek[aes_key_bytes], span<const u8> wrapped, u8* out,
                    usz capacity);
+
+    /// RFC 3394 AES key wrap: returns the wrapped length (plain + 8), or 0.
+    usz aes_wrap(const u8 kek[aes_key_bytes], span<const u8> plain, u8* out,
+                 usz capacity);
 } // namespace astia::wifi
