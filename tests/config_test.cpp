@@ -18,13 +18,14 @@ namespace {
         ++failures;
     }
 
-    astia_wifi_bss bss(const char* ssid, int signal) {
+    astia_wifi_bss bss(const char* ssid, int signal, astia::u8 cipher = 1) {
         astia_wifi_bss row{};
 
         const usz length = strlen(ssid);
 
         row.ssid_length = static_cast<astia::u8>(length);
         row.signal      = static_cast<astia::i16>(signal);
+        row.cipher      = cipher;
 
         for (usz index = 0; index < length; ++index) {
             row.ssid[index] = static_cast<astia::u8>(ssid[index]);
@@ -81,6 +82,16 @@ int main() {
     check(selected.signal == -40, "the strongest known BSS wins");
     check(selected.ssid_length == 6 && memcmp(selected.ssid, "office", 6) == 0,
           "selected ssid");
+
+    const astia_wifi_bss mixed[] = {
+        bss("astia-secure", -20, 0),
+        bss("astia-secure", -60, 1),
+    };
+
+    check(wpad::select_network(parsed, astia::span<const astia_wifi_bss>(mixed, 2), 0,
+                               selected),
+          "a keyed network is selected from mixed rows");
+    check(selected.signal == -60, "an open BSS is not used for a keyed network");
 
     const astia_wifi_bss unknown[] = {bss("other", -30)};
 
