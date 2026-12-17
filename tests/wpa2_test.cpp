@@ -327,6 +327,31 @@ namespace {
               "message 4 has no reply");
         check(authenticator.step() == handshake_ap_step::complete,
               "authenticator completes");
+
+        // A message 2 with a corrupted MIC fails the authenticator.
+        {
+            handshake_ap strict;
+            handshake    fresh;
+
+            fresh.begin(pmk, span<const u8>(sta, 6), span<const u8>(bssid, 6), snonce);
+            strict.begin(pmk, span<const u8>(sta, 6), span<const u8>(bssid, 6), anonce,
+                         span<const u8>(gtk, sizeof gtk));
+
+            const usz one_length = strict.message_1(frame, sizeof frame);
+
+            const usz broken_length =
+                fresh.receive(span<const u8>(frame, one_length), reply, sizeof reply);
+
+            check(broken_length != 0, "a fresh supplicant answers message 1");
+
+            reply[eapol_mic_offset] ^= 0x80;
+
+            check(strict.receive(span<const u8>(reply, broken_length), frame,
+                                 sizeof frame) == 0,
+                  "a corrupted message 2 MIC is refused");
+            check(strict.step() == handshake_ap_step::failed,
+                  "a corrupted message 2 fails the authenticator");
+        }
     }
 
     void test_handshake() {
