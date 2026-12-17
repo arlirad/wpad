@@ -78,18 +78,17 @@ namespace wpad {
 
         astia::wifi::handshake supplicant;
 
-        const astia::u8 sta[6]   = {0x02, 0, 0, 0, 0, 0x10};
+        astia::u8       sta[6]   = {0x02, 0, 0, 0, 0, 0x10};
         const astia::u8 bssid[6] = {0x02, 0, 0, 0, 0, 0x02};
         astia::u8       snonce[astia::wifi::snonce_bytes];
+
+        bool begun = false;
 
         if (!random_bytes(astia::span<astia::u8>(snonce, sizeof snonce))) {
             printf("wpad: nonce failed\n");
 
             return 1;
         }
-
-        supplicant.begin(pmk, astia::span<const astia::u8>(sta, 6),
-                         astia::span<const astia::u8>(bssid, 6), snonce);
 
         astia_wifi_connect request{};
 
@@ -135,6 +134,27 @@ namespace wpad {
             astia_wifi_eapol message{};
 
             memcpy(&message, buffer + sizeof header, sizeof message);
+
+            if (!begun) {
+                // The driver knows the associated station address; take it
+                // from the first EAPOL message instead of guessing.
+                bool addressed = false;
+
+                for (astia::usz byte = 0; byte < sizeof sta; ++byte) {
+                    addressed = addressed || message.address[byte] != 0;
+                }
+
+                if (addressed) {
+                    for (astia::usz byte = 0; byte < sizeof sta; ++byte) {
+                        sta[byte] = message.address[byte];
+                    }
+                }
+
+                supplicant.begin(pmk, astia::span<const astia::u8>(sta, 6),
+                                 astia::span<const astia::u8>(bssid, 6), snonce);
+
+                begun = true;
+            }
 
             const astia::usz reply_length = supplicant.receive(
                 astia::span<const astia::u8>(message.frame, message.length), reply,
