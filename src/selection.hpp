@@ -19,4 +19,8 @@ namespace wpad {
     /// `radio` is the interface index the rows belong to.
     bool select_network(const config& known, astia::span<const astia_wifi_bss> rows,
                         astia::u32 radio, selected_network& out);
+
+    /// Render one scan row as "ssid|signal|channel|security" into `out`.
+    /// Returns the number of bytes written without the terminator.
+    astia::usz format_bss(const astia_wifi_bss& row, char* out, astia::usz capacity);
 } // namespace wpad

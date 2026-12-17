@@ -306,6 +306,15 @@ int main(int argc, char** argv) {
         if (strcmp(argv[2], "status") == 0)
             return wpad::call_dbus("Status", 0, "", "");
 
+        if (strcmp(argv[2], "scan") == 0 && argc >= 4) {
+            astia::u32 index = 0;
+
+            if (!parse_index(argv[3], index))
+                return 2;
+
+            return wpad::call_dbus("Scan", index, "", "");
+        }
+
         if (strcmp(argv[2], "disconnect") == 0 && argc >= 4) {
             astia::u32 index = 0;
 
