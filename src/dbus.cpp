@@ -5,6 +5,7 @@
 
 #include "connect.hpp"
 #include "netlink.hpp"
+#include "selection.hpp"
 #include <dbus/dbus.h>
 
 #include <dlfcn.h>
@@ -20,6 +21,27 @@ namespace wpad {
         constexpr const char* interface_name = "org.astia.wpad";
 
         char connection_state[16] = "idle";
+
+        struct scan_collector {
+            static constexpr astia::usz capacity = 32;
+
+            astia_wifi_bss rows[capacity];
+            astia::usz     count = 0;
+        };
+
+        int collect_bss(void*                        context, const astia_nlmsghdr&,
+                        astia::span<const astia::u8> body) {
+            auto& collector = *static_cast<scan_collector*>(context);
+
+            if (collector.count == scan_collector::capacity ||
+                body.size() < sizeof(astia_wifi_bss))
+                return 0;
+
+            memcpy(&collector.rows[collector.count], body.data(), sizeof(astia_wifi_bss));
+            ++collector.count;
+
+            return 0;
+        }
 
         void set_state(DBusConnection* connection, const char* state) {
             astia::usz length = 0;
@@ -119,6 +141,45 @@ namespace wpad {
                 dbus_connection_send(connection, reply, nullptr);
                 dbus_connection_flush(connection);
                 dbus_message_unref(reply);
+
+                return DBUS_HANDLER_RESULT_HANDLED;
+            }
+
+            if (dbus_message_is_method_call(message, interface_name, "Scan")) {
+                astia::u32 index = 0;
+
+                if (!dbus_message_get_args(message, nullptr, DBUS_TYPE_UINT32, &index,
+                                           DBUS_TYPE_INVALID))
+                    return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+
+                scan_collector scanned;
+                netlink        link;
+
+                if (link.open())
+                    (void) link.dump(ASTIA_NL_WIFI_GET_SCAN, collect_bss, &scanned);
+
+                DBusMessage* reply = dbus_message_new_method_return(message);
+                if (reply == nullptr)
+                    return DBUS_HANDLER_RESULT_NEED_MEMORY;
+
+                DBusMessageIter array;
+                DBusMessageIter items;
+
+                dbus_message_iter_init_append(reply, &array);
+                dbus_message_iter_open_container(&array, DBUS_TYPE_ARRAY, "s", &items);
+
+                for (astia::usz row = 0; row < scanned.count; ++row) {
+                    char line[64];
+
+                    (void) format_bss(scanned.rows[row], line, sizeof line);
+
+                    const char* pointer = line;
+
+                    dbus_message_iter_append_basic(&items, DBUS_TYPE_STRING, &pointer);
+                }
+
+                dbus_message_iter_close_container(&array, &items);
+                send_reply(connection, reply);
 
                 return DBUS_HANDLER_RESULT_HANDLED;
             }
@@ -316,7 +377,7 @@ namespace wpad {
             dbus_message_append_args(message, DBUS_TYPE_UINT32, &bus_index,
                                      DBUS_TYPE_STRING, &ssid, DBUS_TYPE_STRING,
                                      &passphrase, DBUS_TYPE_INVALID);
-        else if (strcmp(method, "Disconnect") == 0)
+        else if (strcmp(method, "Disconnect") == 0 || strcmp(method, "Scan") == 0)
             dbus_message_append_args(message, DBUS_TYPE_UINT32, &bus_index,
                                      DBUS_TYPE_INVALID);
 
@@ -332,8 +393,24 @@ namespace wpad {
             return 1;
         }
 
-        if (dbus_message_get_args(reply, nullptr, DBUS_TYPE_INT32, &bus_index,
-                                  DBUS_TYPE_INVALID)) {
+        DBusMessageIter reply_iter;
+
+        if (dbus_message_iter_init(reply, &reply_iter) &&
+            dbus_message_iter_get_arg_type(&reply_iter) == DBUS_TYPE_ARRAY) {
+            DBusMessageIter items;
+
+            dbus_message_iter_recurse(&reply_iter, &items);
+
+            while (dbus_message_iter_get_arg_type(&items) == DBUS_TYPE_STRING) {
+                const char* text = nullptr;
+
+                dbus_message_iter_get_basic(&items, &text);
+                printf("%s\n", text);
+                dbus_message_iter_next(&items);
+            }
+        }
+        else if (dbus_message_get_args(reply, nullptr, DBUS_TYPE_INT32, &bus_index,
+                                       DBUS_TYPE_INVALID)) {
             printf("rc=%d\n", static_cast<int>(bus_index));
         }
         else {

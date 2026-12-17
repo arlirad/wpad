@@ -1,5 +1,7 @@
 #include "selection.hpp"
 
+#include <stdio.h>
+
 namespace wpad {
     using astia::usz;
     namespace {
@@ -62,5 +64,33 @@ namespace wpad {
         }
 
         return found;
+    }
+
+    astia::usz format_bss(const astia_wifi_bss& row, char* out, astia::usz capacity) {
+        if (out == nullptr || capacity == 0)
+            return 0;
+
+        astia::usz position = 0;
+
+        for (astia::usz index = 0; index < row.ssid_length && position + 1 < capacity;
+             ++index) {
+            const char value = static_cast<char>(row.ssid[index]);
+
+            out[position++] = value >= 0x20 && value < 0x7f ? value : '?';
+        }
+
+        const int written =
+            snprintf(out + position, capacity - position, "|%d|%u|%u",
+                     static_cast<int>(row.signal), static_cast<unsigned>(row.channel),
+                     static_cast<unsigned>(row.cipher));
+        if (written > 0) {
+            const astia::usz available = capacity - position;
+
+            position += static_cast<astia::usz>(written) < available
+                            ? static_cast<astia::usz>(written)
+                            : available - 1;
+        }
+
+        return position;
     }
 } // namespace wpad

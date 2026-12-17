@@ -93,6 +93,12 @@ int main() {
           "a keyed network is selected from mixed rows");
     check(selected.signal == -60, "an open BSS is not used for a keyed network");
 
+    char formatted[64];
+
+    check(wpad::format_bss(bss("office", -40), formatted, sizeof formatted) > 0,
+          "a BSS formats");
+    check(strcmp(formatted, "office|-40|0|1") == 0, "formatted BSS matches");
+
     const astia_wifi_bss unknown[] = {bss("other", -30)};
 
     check(!wpad::select_network(parsed, astia::span<const astia_wifi_bss>(unknown, 1), 0,
