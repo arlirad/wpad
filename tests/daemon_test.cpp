@@ -1,3 +1,4 @@
+#include "ap.hpp"
 #include "daemon.hpp"
 
 #include <stdio.h>
@@ -58,6 +59,26 @@ int main() {
                         "8901234567890123456789012345678901")
                   .kind == control_kind::invalid,
           "too long passphrase is invalid");
+
+    ap_sessions sessions;
+    astia::u8   addresses[ap_sessions::capacity + 1][6]{};
+
+    for (astia::usz index = 0; index < ap_sessions::capacity + 1; ++index) {
+        addresses[index][5] = static_cast<astia::u8>(index + 1);
+    }
+
+    for (astia::usz index = 0; index < ap_sessions::capacity; ++index) {
+        check(sessions.acquire(addresses[index]) != nullptr, "a session is acquired");
+    }
+
+    check(sessions.acquire(addresses[ap_sessions::capacity]) == nullptr,
+          "a fifth station is rejected");
+    check(sessions.acquire(addresses[0]) == sessions.find(addresses[0]),
+          "acquiring an existing station returns its session");
+    check(sessions.used() == ap_sessions::capacity, "all sessions are used");
+    check(sessions.release(addresses[0]), "a session is released");
+    check(sessions.acquire(addresses[ap_sessions::capacity]) != nullptr,
+          "the freed session is reused");
 
     if (failures != 0) {
         printf("%d failure(s)\n", failures);
