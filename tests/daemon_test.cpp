@@ -60,6 +60,23 @@ int main() {
                   .kind == control_kind::invalid,
           "too long passphrase is invalid");
 
+    connection_state connection;
+
+    char text[64];
+
+    (void) connection.describe(text, sizeof text);
+    check(strcmp(text, "disconnected\n") == 0, "a fresh state is disconnected");
+
+    connection.note_connected(3, "astia-secure");
+    (void) connection.describe(text, sizeof text);
+    check(strcmp(text, "connected 3 astia-secure\n") == 0, "a connection is described");
+
+    check(connection.describe(text, 8) == 7, "describe truncates to the capacity");
+
+    connection.note_disconnected();
+    (void) connection.describe(text, sizeof text);
+    check(strcmp(text, "disconnected\n") == 0, "disconnect clears the state");
+
     ap_sessions sessions;
     astia::u8   addresses[ap_sessions::capacity + 1][6]{};
 
