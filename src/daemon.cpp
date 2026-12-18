@@ -57,16 +57,9 @@ namespace wpad {
             return true;
         }
 
-        /// What the daemon knows about the last connection.
-        struct daemon_state {
-            bool       connected = false;
-            astia::u32 index     = 0;
-            char       ssid[33]{};
-        };
-
         /// Fill `reply` for one control line.  Returns true to stop serving.
         bool handle_control(const char* line, char* reply, astia::usz capacity,
-                            daemon_state& state) {
+                            connection_state& state) {
             const control_command command = parse_control(line);
 
             switch (command.kind) {
@@ -95,12 +88,8 @@ namespace wpad {
                     usleep(reconnect_delay_ms(attempt) * 1000);
                 }
 
-                if (status == 0) {
-                    state.connected = true;
-                    state.index     = command.index;
-
-                    snprintf(state.ssid, sizeof state.ssid, "%s", command.ssid);
-                }
+                if (status == 0)
+                    state.note_connected(command.index, command.ssid);
 
                 snprintf(reply, capacity, "rc=%d\n", status);
 
@@ -122,7 +111,7 @@ namespace wpad {
                                  : 1;
                 }
 
-                state = {};
+                state.note_disconnected();
 
                 snprintf(reply, capacity, "rc=%d\n", status);
 
@@ -257,7 +246,7 @@ namespace wpad {
 
             char reply[64]{};
 
-            daemon_state state;
+            connection_state state;
 
             const bool stop = handle_control(line, reply, sizeof reply, state);
 
@@ -272,6 +261,34 @@ namespace wpad {
         (void) unlink(path);
 
         return 0;
+    }
+
+    void connection_state::note_connected(astia::u32 radio, const char* name) {
+        connected = true;
+        index     = radio;
+
+        snprintf(ssid, sizeof ssid, "%s", name != nullptr ? name : "");
+    }
+
+    void connection_state::note_disconnected() {
+        connected = false;
+        index     = 0;
+        ssid[0]   = '\0';
+    }
+
+    astia::usz connection_state::describe(char* out, astia::usz capacity) const {
+        if (out == nullptr || capacity == 0)
+            return 0;
+
+        const int written = connected ? snprintf(out, capacity, "connected %u %s\n",
+                                                 static_cast<unsigned>(index), ssid)
+                                      : snprintf(out, capacity, "disconnected\n");
+        if (written <= 0)
+            return 0;
+
+        return static_cast<astia::usz>(written) < capacity
+                   ? static_cast<astia::usz>(written)
+                   : capacity - 1;
     }
 
     astia::u32 reconnect_delay_ms(astia::u32 attempt) {
