@@ -81,7 +81,7 @@ namespace {
     void usage() {
         printf("usage: wpad list\n"
                "       wpad scan <ifindex>\n"
-               "       wpad results\n"
+               "       wpad results [ifindex]\n"
                "       wpad connect <ifindex> <ssid> [passphrase]\n"
                "       wpad ap <ifindex> <ssid> [passphrase] [channel]\n"
                "       wpad ap-serve <ifindex> <ssid> [passphrase] [channel]\n"
@@ -185,7 +185,8 @@ int run_auto(wpad::netlink& link, const char* config_path) {
 
     scan_collector scanned;
 
-    if (link.dump(ASTIA_NL_WIFI_GET_SCAN, collect_bss, &scanned) != 0)
+    if (link.dump(ASTIA_NL_WIFI_GET_SCAN, collect_bss, &scanned,
+                  body_of(&interface, sizeof interface)) != 0)
         return 1;
 
     wpad::selected_network chosen;
@@ -232,8 +233,19 @@ int main(int argc, char** argv) {
     if (strcmp(command, "auto") == 0 && argc >= 3)
         return run_auto(link, argv[2]);
 
-    if (strcmp(command, "results") == 0)
-        return link.dump(ASTIA_NL_WIFI_GET_SCAN, print_bss) == 0 ? 0 : 1;
+    if (strcmp(command, "results") == 0) {
+        astia::u32 index = 0;
+
+        if (argc >= 3 && !parse_index(argv[2], index))
+            return 2;
+
+        const astia_wifi_interface request = wpad::make_interface(index);
+
+        return link.dump(ASTIA_NL_WIFI_GET_SCAN, print_bss, nullptr,
+                         body_of(&request, sizeof request)) == 0
+                   ? 0
+                   : 1;
+    }
 
     if (strcmp(command, "scan") == 0 && argc >= 3) {
         astia::u32 index = 0;

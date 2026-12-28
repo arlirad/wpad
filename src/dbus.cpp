@@ -5,6 +5,7 @@
 
 #include "connect.hpp"
 #include "netlink.hpp"
+#include "requests.hpp"
 #include "selection.hpp"
 #include <dbus/dbus.h>
 
@@ -155,8 +156,14 @@ namespace wpad {
                 scan_collector scanned;
                 netlink        link;
 
+                const astia_wifi_interface selector = wpad::make_interface(index);
+
+                const astia::span<const astia::u8> selector_body(
+                    reinterpret_cast<const astia::u8*>(&selector), sizeof selector);
+
                 if (link.open())
-                    (void) link.dump(ASTIA_NL_WIFI_GET_SCAN, collect_bss, &scanned);
+                    (void) link.dump(ASTIA_NL_WIFI_GET_SCAN, collect_bss, &scanned,
+                                     selector_body);
 
                 DBusMessage* reply = dbus_message_new_method_return(message);
                 if (reply == nullptr)
