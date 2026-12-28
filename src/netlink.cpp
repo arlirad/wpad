@@ -105,8 +105,9 @@ namespace wpad {
         return error.error;
     }
 
-    int netlink::dump(astia::u16 type, dump_callback callback, void* context) {
-        if (!send(type, astia::span<const astia::u8>()))
+    int netlink::dump(astia::u16 type, dump_callback callback, void* context,
+                      astia::span<const astia::u8> body) {
+        if (!send(type, body))
             return -1;
 
         while (true) {

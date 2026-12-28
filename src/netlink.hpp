@@ -27,7 +27,10 @@ namespace wpad {
         int expect_ack();
 
         /// Send a dump request and feed every row to `callback` until DONE.
-        int dump(astia::u16 type, dump_callback callback, void* context = nullptr);
+        /// `body` is the optional dump request payload (e.g. the interface
+        /// selector for ASTIA_NL_WIFI_GET_SCAN).
+        int dump(astia::u16 type, dump_callback callback, void* context = nullptr,
+                 astia::span<const astia::u8> body = {});
 
         private:
         int _fd = -1;
